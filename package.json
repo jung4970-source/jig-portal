@@ -1,0 +1,14 @@
+{
+  "name": "jig-portal",
+  "version": "1.1.0",
+  "description": "Unified portfolio homepage, reverse proxy gateway, and project admin portal for jig-project.xyz",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "http-proxy-middleware": "^3.0.3",
+    "multer": "^1.4.5-lts.1"
+  }
+}

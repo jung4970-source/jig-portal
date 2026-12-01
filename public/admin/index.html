@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JIG Project 통합 관리 (/admin)</title>
+  <link rel="stylesheet" href="/admin/styles.css?v=3" />
+</head>
+<body>
+  <!-- Login Screen -->
+  <div class="login-screen" id="login-screen">
+    <form class="login-card" id="login-form">
+      <div class="brand-mark">JIG</div>
+      <h1>통합 프로젝트 관리</h1>
+      <p class="muted">jig-project.xyz 전체 컨테이너 · 모델 · 이력서/포트폴리오 제어</p>
+      <div class="form-group">
+        <label for="login-password">관리자 비밀번호</label>
+        <input id="login-password" type="password" autocomplete="current-password" placeholder="비밀번호 입력" required />
+      </div>
+      <div class="error-msg hidden" id="login-error"></div>
+      <button type="submit" class="btn btn-primary full-width">로그인</button>
+      <a href="/" class="back-link">← 포트폴리오 메인으로 돌아가기</a>
+    </form>
+  </div>
+
+  <!-- Authenticated Admin App -->
+  <div class="admin-shell hidden" id="admin-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">JIG</div>
+        <div>
+          <h1>JIG 통합 프로젝트 관리</h1>
+          <p class="sub">Virtual AI · Qwen-Image 2.1 · Portfolio Gateway</p>
+        </div>
+      </div>
+
+      <nav class="nav-tabs">
+        <button type="button" class="nav-tab active" data-tab="services">서비스 · Docker 제어</button>
+        <button type="button" class="nav-tab" data-tab="portfolio">이력서 · 포트폴리오 편집</button>
+        <button type="button" class="nav-tab" data-tab="documents">증명서 · 파일 관리</button>
+        <button type="button" class="nav-tab" data-tab="security">보안 설정</button>
+      </nav>
+
+      <div class="top-links">
+        <a href="/" class="btn btn-xs btn-secondary" target="_blank">메인 /</a>
+        <a href="/gis-monitor/" class="btn btn-xs btn-secondary" target="_blank">GIS 관제</a>
+        <a href="/virtual-ai" class="btn btn-xs btn-secondary" target="_blank">Virtual AI</a>
+        <a href="/make-image/" class="btn btn-xs btn-secondary" target="_blank">이미지 생성</a>
+        <a href="https://admin.jig-project.xyz" class="btn btn-xs btn-cyan" target="_blank">기존 Virtual AI 어드민 ↗</a>
+        <button type="button" class="btn btn-xs btn-danger" id="btn-logout">로그아웃</button>
+      </div>
+    </header>
+
+    <main class="main-wrap">
+      <!-- TAB 1: Services & Docker Control -->
+      <section class="tab-panel active" id="tab-services">
+        <div class="panel master-bar">
+          <div class="master-left">
+            <h2>전체 프로젝트 통합 제어</h2>
+            <span class="muted small" id="last-updated">상태 조회 중...</span>
+          </div>
+          <div class="master-actions">
+            <button type="button" class="btn btn-green" id="btn-all-start">▶ 전체 켜기</button>
+            <button type="button" class="btn btn-danger" id="btn-all-stop">■ 전체 끄기</button>
+            <button type="button" class="btn btn-secondary" id="btn-ollama-unload">🧹 Ollama VRAM 비우기</button>
+            <button type="button" class="btn btn-secondary" id="btn-refresh">🔄 새로고침</button>
+          </div>
+        </div>
+
+        <div class="summary-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>서비스 헬스체크</h3>
+            </div>
+            <div class="health-grid" id="health-grid"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Qwen-Image 2.1 &amp; Ollama 상태</h3>
+            </div>
+            <div class="runtime-info" id="runtime-info"></div>
+            <div class="preset-switch-row">
+              <button type="button" class="btn btn-sm btn-primary" id="btn-preset-standard">Standard UC Q4_K_M 전환</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-preset-turbo">Turbo 8스텝 전환</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="groups-stack" id="groups-stack"></div>
+      </section>
+
+      <!-- TAB 2: Resume & Portfolio Editor -->
+      <section class="tab-panel" id="tab-portfolio">
+        <!-- Photo & Media Upload Card -->
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>프로필 사진 · 커버 배너 · 프로젝트 대표 이미지</h2>
+              <p class="muted small">업로드한 이미지는 즉시 저장되며 메인 페이지(/)에 바로 반영됩니다. (PNG, JPG, WebP, 최대 15MB)</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-goto-docs">📎 포트폴리오 · 증명서 파일 등록</button>
+              <a href="/" target="_blank" class="btn btn-sm btn-secondary">메인 미리보기 ↗</a>
+              <button type="button" class="btn btn-sm btn-primary" id="btn-save-profile">💾 전체 변경사항 저장</button>
+            </div>
+          </div>
+
+          <div class="upload-grid">
+            <div class="upload-card">
+              <div class="upload-title">프로필 사진 (최상단 소개)</div>
+              <div class="upload-preview avatar-prev" id="prev-avatar">미등록</div>
+              <div class="upload-btns">
+                <label class="btn btn-xs btn-primary upload-lbl">
+                  📤 사진 업로드
+                  <input type="file" accept="image/*" class="img-upload-input" data-slot="avatar" hidden />
+                </label>
+                <button type="button" class="btn btn-xs btn-danger btn-del-img" data-slot="avatar">삭제</button>
+              </div>
+            </div>
+
+            <div class="upload-card">
+              <div class="upload-title">상단 커버 배너 (선택)</div>
+              <div class="upload-preview" id="prev-cover">미사용</div>
+              <div class="upload-btns">
+                <label class="btn btn-xs btn-primary upload-lbl">
+                  📤 배너 업로드
+                  <input type="file" accept="image/*" class="img-upload-input" data-slot="cover" hidden />
+                </label>
+                <button type="button" class="btn btn-xs btn-danger btn-del-img" data-slot="cover">삭제</button>
+              </div>
+            </div>
+
+            <div class="upload-card">
+              <div class="upload-title">Virtual AI 프로젝트 이미지</div>
+              <div class="upload-preview" id="prev-proj-vai">미등록</div>
+              <div class="upload-btns">
+                <label class="btn btn-xs btn-primary upload-lbl">
+                  📤 스크린샷 업로드
+                  <input type="file" accept="image/*" class="img-upload-input" data-slot="project:virtual-ai" hidden />
+                </label>
+                <button type="button" class="btn btn-xs btn-danger btn-del-img" data-slot="project:virtual-ai">삭제</button>
+              </div>
+            </div>
+
+            <div class="upload-card">
+              <div class="upload-title">이미지 스튜디오 대표 이미지</div>
+              <div class="upload-preview" id="prev-proj-img">미등록</div>
+              <div class="upload-btns">
+                <label class="btn btn-xs btn-primary upload-lbl">
+                  📤 스크린샷 업로드
+                  <input type="file" accept="image/*" class="img-upload-input" data-slot="project:make-image" hidden />
+                </label>
+                <button type="button" class="btn btn-xs btn-danger btn-del-img" data-slot="project:make-image">삭제</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 1. 기본 소개 & 연락처 & 간단 요약 -->
+        <div class="panel">
+          <div class="panel-head">
+            <h3>1. 최상단 기본 소개 · 연락처 · 간단 요약 &amp; 좌측 링크</h3>
+            <button type="button" class="btn btn-sm btn-primary btn-save-profile-dup">💾 저장</button>
+          </div>
+
+          <div class="form-grid three">
+            <div class="form-group">
+              <label for="pf-name">이름</label>
+              <input id="pf-name" type="text" />
+            </div>
+            <div class="form-group">
+              <label for="pf-role">희망 직무 타이틀</label>
+              <input id="pf-role" type="text" />
+            </div>
+            <div class="form-group">
+              <label for="pf-badge">구직 상태 배지</label>
+              <input id="pf-badge" type="text" />
+            </div>
+            <div class="form-group">
+              <label for="pf-email">이메일</label>
+              <input id="pf-email" type="text" />
+            </div>
+            <div class="form-group">
+              <label for="pf-phone">휴대폰 번호</label>
+              <input id="pf-phone" type="text" placeholder="010-0000-0000" />
+            </div>
+            <div class="form-group">
+              <label for="pf-address">주소 / 거주지</label>
+              <input id="pf-address" type="text" placeholder="대한민국 서울특별시" />
+            </div>
+            <div class="form-group">
+              <label for="pf-quick-edu">간단 학력 (최상단 요약)</label>
+              <input id="pf-quick-edu" type="text" placeholder="예: OO대학교 졸업" />
+            </div>
+            <div class="form-group">
+              <label for="pf-quick-major">간단 전공 (최상단 요약)</label>
+              <input id="pf-quick-major" type="text" placeholder="예: 컴퓨터공학 전공" />
+            </div>
+            <div class="form-group">
+              <label for="pf-quick-career">간단 경력 (최상단 요약)</label>
+              <input id="pf-quick-career" type="text" placeholder="예: 백엔드 개발 3년차" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="pf-headline">한 줄 핵심 슬로건</label>
+            <input id="pf-headline" type="text" />
+          </div>
+
+          <div class="form-group">
+            <label for="pf-summary">간단 자기소개 본문</label>
+            <textarea id="pf-summary" rows="3"></textarea>
+          </div>
+
+          <div class="form-grid three">
+            <div class="form-group">
+              <label for="pf-github">GitHub URL</label>
+              <input id="pf-github" type="text" placeholder="https://github.com/..." />
+            </div>
+            <div class="form-group">
+              <label for="pf-blog">기술 블로그 / Notion URL</label>
+              <input id="pf-blog" type="text" placeholder="https://..." />
+            </div>
+            <div class="form-group">
+              <label for="pf-linkedin">LinkedIn URL</label>
+              <input id="pf-linkedin" type="text" placeholder="https://linkedin.com/in/..." />
+            </div>
+          </div>
+
+          <div class="sub-block">
+            <div class="sub-block-head">
+              <strong>좌측 하단 커스텀 링크</strong>
+              <button type="button" class="btn btn-xs btn-secondary" id="btn-add-link">+ 링크 추가</button>
+            </div>
+            <div id="pf-custom-links-list" class="dyn-list"></div>
+          </div>
+        </div>
+
+        <!-- 2. 상세 약력 (경력 / 학력 / 자격증·수상 / 활동·경험 / 스킬) -->
+        <div class="summary-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>2-1. 경력 사항</h3>
+              <button type="button" class="btn btn-xs btn-secondary" id="btn-add-exp">+ 경력 추가</button>
+            </div>
+            <div id="pf-exp-editor" class="dyn-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3>2-2. 학력 및 전공</h3>
+              <button type="button" class="btn btn-xs btn-secondary" id="btn-add-edu">+ 학력 추가</button>
+            </div>
+            <div id="pf-edu-editor" class="dyn-list"></div>
+          </div>
+        </div>
+
+        <div class="summary-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>2-3. 자격증 및 수상 경력</h3>
+              <button type="button" class="btn btn-xs btn-secondary" id="btn-add-cert">+ 자격/수상 추가</button>
+            </div>
+            <div id="pf-cert-editor" class="dyn-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3>2-4. 활동 및 경험 (행사 · 해외 등)</h3>
+              <button type="button" class="btn btn-xs btn-secondary" id="btn-add-act">+ 활동 추가</button>
+            </div>
+            <div id="pf-act-editor" class="dyn-list"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>2-5. 보유 기술 스택 &amp; 숙련도 (%)</h3>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-xs btn-secondary" id="btn-add-skill-cat">+ 카테고리 추가</button>
+              <button type="button" class="btn btn-sm btn-primary btn-save-profile-dup">💾 저장</button>
+            </div>
+          </div>
+          <div id="pf-skills-editor" class="dyn-list"></div>
+        </div>
+
+        <!-- 3. 자세한 자기소개서 (Part A & Part B) -->
+        <div class="panel">
+          <div class="panel-head">
+            <h3>3. 자세한 자기소개서 (a. 경력·기술·작업 / b. 나라는 사람)</h3>
+            <button type="button" class="btn btn-sm btn-primary btn-save-profile-dup">💾 저장</button>
+          </div>
+
+          <div class="sub-block" style="margin-top:0;padding-top:0;border-top:none;">
+            <div class="sub-block-head">
+              <strong>Part A — 경력 · 사용 기술 · 작업 · 프로젝트 경험</strong>
+              <button type="button" class="btn btn-xs btn-secondary" id="btn-add-cl-a">+ 문단 추가</button>
+            </div>
+            <div class="form-group">
+              <input id="pf-cl-a-title" type="text" placeholder="Part A 제목" />
+            </div>
+            <div id="pf-cl-a-editor" class="dyn-list"></div>
+          </div>
+
+          <div class="sub-block">
+            <div class="sub-block-head">
+              <strong>Part B — 나라는 사람 (장단점 · 협업 스타일 · 포부)</strong>
+              <button type="button" class="btn btn-xs btn-secondary" id="btn-add-cl-b">+ 문단 추가</button>
+            </div>
+            <div class="form-group">
+              <input id="pf-cl-b-title" type="text" placeholder="Part B 제목" />
+            </div>
+            <div id="pf-cl-b-editor" class="dyn-list"></div>
+          </div>
+        </div>
+
+        <!-- 4. 프로젝트 상세 편집 -->
+        <div class="panel">
+          <div class="panel-head">
+            <h3>4. 프로젝트 상세 (현재 서비스 중 / 이전 회사 프로젝트)</h3>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-xs btn-secondary" id="btn-add-project">+ 프로젝트 추가</button>
+              <button type="button" class="btn btn-sm btn-primary btn-save-profile-dup">💾 전체 저장</button>
+            </div>
+          </div>
+          <div id="pf-projects-editor" class="dyn-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Certificates & Portfolio Files -->
+      <section class="tab-panel" id="tab-documents">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>증명서 · 포트폴리오 · 이력서 파일 업로드</h2>
+              <p class="muted small">PDF, 이미지(PNG/JPG), DOCX, PPTX, HWP, ZIP 등을 업로드하면 메인 페이지 5번 영역에서 설명과 함께 미리보기·다운로드가 제공됩니다. (최대 50MB)</p>
+            </div>
+            <a href="/#sec-documents" target="_blank" class="btn btn-sm btn-secondary">메인 문서함 보기 ↗</a>
+          </div>
+
+          <form id="doc-upload-form" class="dyn-card">
+            <div class="form-grid three">
+              <div class="form-group">
+                <label for="doc-title">파일 제목</label>
+                <input id="doc-title" type="text" placeholder="예: 백엔드 개발 포트폴리오 (2026)" required />
+              </div>
+              <div class="form-group">
+                <label for="doc-category">분류</label>
+                <select id="doc-category">
+                  <option value="포트폴리오">포트폴리오</option>
+                  <option value="이력서">이력서</option>
+                  <option value="자격증">자격증</option>
+                  <option value="경력증명서">경력증명서</option>
+                  <option value="학력증명서">학력증명서</option>
+                  <option value="수상증명서">수상증명서</option>
+                  <option value="기타">기타</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="doc-file">첨부 파일 선택</label>
+                <input id="doc-file" type="file" required />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="doc-desc">파일 설명 (어떤 내용이 담겨 있는지 서술)</label>
+              <textarea id="doc-desc" rows="2" placeholder="예: 이전 회사 GIS 관제 백엔드 아키텍처, 폐쇄망 구축 사례 및 개인 AI 프로젝트 정리 PDF입니다."></textarea>
+            </div>
+            <div class="dyn-row" style="justify-content:space-between;">
+              <label class="checkbox-inline">
+                <input id="doc-primary" type="checkbox" />
+                <span>최상단 "포트폴리오 파일 다운로드" 대표 파일로 지정</span>
+              </label>
+              <button type="submit" class="btn btn-primary" id="btn-upload-doc">📤 파일 업로드</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>등록된 증명서 · 포트폴리오 목록</h3>
+          </div>
+          <div id="admin-docs-list" class="dyn-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: Security -->
+      <section class="tab-panel" id="tab-security">
+        <div class="panel" style="max-width: 520px;">
+          <div class="panel-head">
+            <h2>통합 관리자 비밀번호 변경</h2>
+          </div>
+          <div class="form-group">
+            <label for="sec-cur">현재 비밀번호</label>
+            <input id="sec-cur" type="password" />
+          </div>
+          <div class="form-group">
+            <label for="sec-new">새 비밀번호 (4자 이상)</label>
+            <input id="sec-new" type="password" />
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-change-pw">비밀번호 변경</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Container Log Modal -->
+  <div class="modal-backdrop hidden" id="log-modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="log-modal-title">컨테이너 로그</h3>
+        <button type="button" class="btn btn-xs btn-secondary" id="log-modal-close">닫기</button>
+      </div>
+      <pre class="log-viewer" id="log-viewer"></pre>
+    </div>
+  </div>
+
+  <div class="toast-box" id="toast-box"></div>
+  <script src="/admin/app.js?v=4"></script>
+</body>
+</html>

@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JIG — 백엔드 개발자 이력서 · 포트폴리오</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('jig_portal_theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/portal/styles.css?v=5" />
+</head>
+<body>
+  <!-- Mobile Top Bar -->
+  <header class="mobile-bar no-print">
+    <button type="button" class="icon-btn" id="btn-menu-open" aria-label="메뉴 열기">☰</button>
+    <span class="mobile-brand" id="mobile-name">JIG</span>
+    <div class="mobile-quick">
+      <button type="button" class="icon-btn btn-print-trigger" title="인쇄">인쇄</button>
+      <button type="button" class="icon-btn btn-pdf-trigger" title="PDF 저장">PDF</button>
+      <button type="button" class="icon-btn theme-toggle-btn" title="라이트/다크 모드 전환" aria-label="테마 전환">
+        <span class="theme-icon">☾</span>
+      </button>
+    </div>
+  </header>
+  <div class="sidebar-overlay hidden no-print" id="sidebar-overlay"></div>
+
+  <div class="layout-shell">
+    <!-- ==================== LEFT SIDEBAR ==================== -->
+    <aside class="sidebar-left no-print" id="sidebar">
+      <div class="sidebar-top-bar">
+        <a href="#sec-intro" class="sidebar-brand">
+          <span class="brand-mark">JIG</span>
+          <div class="brand-text">
+            <strong id="sb-name">JIG</strong>
+            <span id="sb-role">Java / Spring Boot 백엔드 개발자</span>
+          </div>
+        </a>
+        <div class="sidebar-top-actions">
+          <button type="button" class="theme-switch theme-toggle-btn" id="btn-theme-toggle" title="라이트 / 다크 모드 전환">
+            <span class="theme-icon">☾</span>
+            <span class="theme-label">다크</span>
+          </button>
+          <button type="button" class="icon-btn mobile-close" id="btn-menu-close" aria-label="닫기">✕</button>
+        </div>
+      </div>
+
+      <!-- LIVE SERVICES (현재 서비스 중인 프로젝트 — 설명 포함 강조) -->
+      <div class="sb-section live-services-wrap">
+        <div class="sb-label-row">
+          <span class="sb-label">LIVE PROJECTS</span>
+          <span class="sb-sub-hint">실시간 운영 중</span>
+        </div>
+        <div class="live-service-list" id="sb-live-services"></div>
+      </div>
+
+      <!-- BOTTOM: LINKS & CONTACT -->
+      <div class="sb-section sb-bottom-links">
+        <div class="sb-label">LINKS &amp; CONTACT</div>
+        <div class="sb-links" id="sb-links"></div>
+        <div class="sb-footer-meta">
+          <span>jig-project.xyz</span>
+          <a href="/admin">관리자</a>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ==================== MAIN RESUME & PORTFOLIO ==================== -->
+    <main class="main-content" id="resume-document">
+      <!-- 1. 최상단 소개 화면 -->
+      <section class="card intro-card" id="sec-intro" data-toc-label="기본 소개">
+        <div class="hero-cover hidden" id="hero-cover">
+          <img id="hero-cover-img" alt="Cover banner" />
+        </div>
+
+        <div class="intro-body">
+          <div class="intro-top">
+            <div class="intro-avatar-wrap">
+              <div class="intro-avatar" id="intro-avatar">
+                <span id="intro-avatar-initials">JIG</span>
+                <img id="intro-avatar-img" class="hidden" alt="프로필 사진" />
+              </div>
+              <span class="status-badge" id="intro-badge">구직 중 · Open to Work</span>
+            </div>
+
+            <div class="intro-main">
+              <div class="intro-title-row">
+                <h1 id="intro-name">JIG</h1>
+                <span class="role-tag" id="intro-role">Java / Spring Boot 백엔드 개발자</span>
+              </div>
+              <p class="intro-headline" id="intro-headline"></p>
+              <p class="intro-summary" id="intro-summary"></p>
+
+              <!-- 연락처 (이메일 · 휴대폰 · 주소) -->
+              <div class="contact-strip" id="intro-contacts"></div>
+            </div>
+          </div>
+
+          <!-- 간단한 학력 · 전공 · 경력 · 포트폴리오 파일 다운로드 -->
+          <div class="quick-summary-grid" id="quick-summary-grid">
+            <div class="quick-box">
+              <span class="quick-label">학력</span>
+              <strong class="quick-value" id="quick-edu">-</strong>
+            </div>
+            <div class="quick-box">
+              <span class="quick-label">전공</span>
+              <strong class="quick-value" id="quick-major">-</strong>
+            </div>
+            <div class="quick-box">
+              <span class="quick-label">경력</span>
+              <strong class="quick-value" id="quick-career">-</strong>
+            </div>
+            <div class="quick-box quick-box-download" id="quick-portfolio-box">
+              <span class="quick-label">포트폴리오 파일</span>
+              <div class="quick-dl-action" id="quick-portfolio-action"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 상세 약력 (학력·전공, 경력, 자격증·수상, 활동·경험, 보유 기술) -->
+      <section class="content-section" id="sec-background" data-toc-label="학력 · 경력 · 자격">
+        <div class="section-head">
+          <span class="sec-num">02</span>
+          <div>
+            <h2>학력 · 경력 · 자격 및 활동</h2>
+            <p class="sec-desc">학력·전공, 실무 경력, 자격증 및 수상 경력, 대외 활동·경험과 보유 기술 스택을 정리했습니다.</p>
+          </div>
+        </div>
+
+        <div class="bg-stack">
+          <!-- 경력 사항 -->
+          <div class="card sub-card">
+            <div class="sub-card-head">
+              <h3>경력 사항</h3>
+              <span class="sub-count" id="count-exp"></span>
+            </div>
+            <div class="timeline-list" id="list-experiences"></div>
+          </div>
+
+          <!-- 학력 및 전공 -->
+          <div class="card sub-card">
+            <div class="sub-card-head">
+              <h3>학력 및 전공</h3>
+              <span class="sub-count" id="count-edu"></span>
+            </div>
+            <div class="timeline-list" id="list-education"></div>
+          </div>
+
+          <div class="two-col-grid">
+            <!-- 자격증 및 수상 경력 -->
+            <div class="card sub-card">
+              <div class="sub-card-head">
+                <h3>자격증 및 수상 경력</h3>
+                <span class="sub-count" id="count-cert"></span>
+              </div>
+              <div class="timeline-list compact" id="list-certifications"></div>
+            </div>
+
+            <!-- 활동 및 경험 (행사 · 해외 등) -->
+            <div class="card sub-card">
+              <div class="sub-card-head">
+                <h3>활동 및 경험 (행사 · 해외 등)</h3>
+                <span class="sub-count" id="count-act"></span>
+              </div>
+              <div class="timeline-list compact" id="list-activities"></div>
+            </div>
+          </div>
+
+          <!-- 보유 기술 스택 -->
+          <div class="card sub-card">
+            <div class="sub-card-head">
+              <h3>보유 기술 스택</h3>
+            </div>
+            <div class="skills-grid" id="skills-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 자세한 자기소개서 (a. 경력·기술·작업 / b. 나라는 사람) -->
+      <section class="content-section" id="sec-cover-letter" data-toc-label="자기소개서">
+        <div class="section-head">
+          <span class="sec-num">03</span>
+          <div>
+            <h2>자기소개서</h2>
+            <p class="sec-desc">실무 및 개인 프로젝트 경험과 기술적 고민, 그리고 개발자로서의 성향과 포부를 담았습니다.</p>
+          </div>
+        </div>
+
+        <div class="essay-stack">
+          <article class="card essay-card">
+            <div class="essay-part-head">
+              <span class="part-badge">PART A</span>
+              <h3 id="cl-career-title">a. 경력 · 사용 기술 및 프로젝트 경험</h3>
+            </div>
+            <div class="essay-blocks" id="cl-career-body"></div>
+          </article>
+
+          <article class="card essay-card">
+            <div class="essay-part-head">
+              <span class="part-badge">PART B</span>
+              <h3 id="cl-about-title">b. 나라는 사람 (장단점 · 협업 스타일 · 포부)</h3>
+            </div>
+            <div class="essay-blocks" id="cl-about-body"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 4. 프로젝트 상세 (현재 올라간 프로젝트 + 이전 회사 프로젝트) -->
+      <section class="content-section" id="sec-projects" data-toc-label="프로젝트 상세">
+        <div class="section-head section-head-row">
+          <div class="section-head-left">
+            <span class="sec-num">04</span>
+            <div>
+              <h2>프로젝트 상세</h2>
+              <p class="sec-desc">현재 개인 서버에서 실시간 운영 중인 프로젝트와 이전 회사에서 수행한 실무 프로젝트입니다.</p>
+            </div>
+          </div>
+          <div class="filter-tabs no-print" id="project-filter-tabs">
+            <button type="button" class="filter-tab active" data-filter="all">전체</button>
+            <button type="button" class="filter-tab" data-filter="live">현재 서비스 중</button>
+            <button type="button" class="filter-tab" data-filter="work">이전 회사 프로젝트</button>
+          </div>
+        </div>
+
+        <div class="project-group" id="group-live-projects">
+          <div class="group-heading">
+            <span class="group-dot live"></span>
+            <h3>현재 서비스 중인 프로젝트 (Live on jig-project.xyz)</h3>
+          </div>
+          <div class="project-cards" id="live-projects-list"></div>
+        </div>
+
+        <div class="project-group" id="group-work-projects">
+          <div class="group-heading">
+            <span class="group-dot work"></span>
+            <h3>이전 회사 실무 프로젝트</h3>
+          </div>
+          <div class="project-cards" id="work-projects-list"></div>
+        </div>
+      </section>
+
+      <!-- 5. 증명서 · 포트폴리오 파일 (설명 · 미리보기 · 다운로드) -->
+      <section class="content-section" id="sec-documents" data-toc-label="증명서 · 포트폴리오">
+        <div class="section-head">
+          <span class="sec-num">05</span>
+          <div>
+            <h2>증명서 · 포트폴리오 파일</h2>
+            <p class="sec-desc">포트폴리오, 이력서, 자격증·경력·학력 증명서 등의 첨부 문서를 미리보고 다운로드할 수 있습니다.</p>
+          </div>
+        </div>
+
+        <div class="docs-grid" id="docs-grid"></div>
+      </section>
+
+      <footer class="main-footer">
+        <span id="footer-copy">© 2026 JIG Portfolio</span>
+        <div class="footer-links no-print">
+          <a href="/gis-monitor/">GIS 네트워크 관제</a>
+          <a href="/virtual-ai">Virtual AI</a>
+          <a href="/make-image/">이미지 스튜디오</a>
+          <a href="/admin">관리자 페이지</a>
+        </div>
+      </footer>
+    </main>
+
+    <!-- ==================== RIGHT SIDEBAR (인쇄/PDF + 스크롤 연동 목차) ==================== -->
+    <aside class="sidebar-right no-print" id="sidebar-right">
+      <div class="right-sticky">
+        <!-- 우측 상단: 인쇄 및 PDF 다운받기 -->
+        <div class="export-card">
+          <div class="right-label">EXPORT RESUME</div>
+          <div class="export-btns">
+            <button type="button" class="btn btn-primary full btn-print-trigger" id="btn-print-resume">
+              인쇄하기
+            </button>
+            <button type="button" class="btn btn-outline full btn-pdf-trigger" id="btn-pdf-resume">
+              PDF 다운받기
+            </button>
+          </div>
+          <p class="export-hint">A4 이력서 레이아웃으로 깔끔하게 출력·저장됩니다.</p>
+        </div>
+
+        <!-- 스크롤 연동 섹션 목차 -->
+        <div class="toc-card">
+          <div class="right-label">ON THIS PAGE</div>
+          <nav class="toc-nav" id="toc-nav">
+            <a href="#sec-intro" class="toc-link active" data-target="sec-intro">
+              <span class="toc-num">01</span>
+              <span>기본 소개</span>
+            </a>
+            <a href="#sec-background" class="toc-link" data-target="sec-background">
+              <span class="toc-num">02</span>
+              <span>학력 · 경력 · 자격</span>
+            </a>
+            <a href="#sec-cover-letter" class="toc-link" data-target="sec-cover-letter">
+              <span class="toc-num">03</span>
+              <span>자기소개서</span>
+            </a>
+            <a href="#sec-projects" class="toc-link" data-target="sec-projects">
+              <span class="toc-num">04</span>
+              <span>프로젝트 상세</span>
+            </a>
+            <a href="#sec-documents" class="toc-link" data-target="sec-documents">
+              <span class="toc-num">05</span>
+              <span>증명서 · 포트폴리오</span>
+            </a>
+          </nav>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Document Preview Modal -->
+  <div class="modal-backdrop hidden no-print" id="doc-preview-modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="preview-title">문서 미리보기</h3>
+          <span class="modal-sub" id="preview-meta"></span>
+        </div>
+        <div class="modal-head-actions">
+          <a href="#" class="btn btn-sm btn-primary" id="preview-download-btn">다운로드</a>
+          <a href="#" target="_blank" rel="noopener" class="btn btn-sm btn-outline" id="preview-newtab-btn">새 창 ↗</a>
+          <button type="button" class="btn btn-sm btn-outline" id="preview-close-btn">닫기</button>
+        </div>
+      </div>
+      <div class="modal-body" id="preview-body"></div>
+    </div>
+  </div>
+
+  <div class="toast hidden no-print" id="toast"></div>
+  <script src="/portal/app.js?v=6"></script>
+</body>
+</html>

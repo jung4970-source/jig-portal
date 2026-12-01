@@ -1,0 +1,655 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import multer from 'multer';
+import { createProxyMiddleware } from 'http-proxy-middleware';
+import {
+  listManagedGroupsStatus,
+  controlContainer,
+  controlGroup,
+  getContainerLogs,
+} from './dockerApi.js';
+import {
+  UPLOADS_DIR,
+  DOCS_DIR,
+  ensureDataDir,
+  loadProfile,
+  saveProfile,
+  loadAdminPassword,
+  saveAdminPassword,
+} from './profileStore.js';
+
+ensureDataDir();
+
+const upload = multer({
+  dest: UPLOADS_DIR,
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (/^image\/(png|jpe?g|webp|gif|avif)$/i.test(file.mimetype)) cb(null, true);
+    else cb(new Error('이미지 파일(PNG, JPG, WebP, GIF)만 업로드할 수 있습니다.'));
+  },
+});
+
+const docUpload = multer({
+  dest: DOCS_DIR,
+  limits: { fileSize: 50 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const allowedExt = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.txt', '.md', '.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx', '.hwp', '.hwpx', '.zip'];
+    if (allowedExt.includes(ext)) cb(null, true);
+    else cb(new Error('허용되지 않은 파일 형식입니다. (PDF, 이미지, Office/HWP, TXT, ZIP 가능)'));
+  },
+});
+
+function decodeUploadedFilename(raw = '') {
+  try {
+    // Multer parses multipart filename as latin1; recover UTF-8 Korean filenames safely
+    const decoded = Buffer.from(raw, 'latin1').toString('utf8');
+    if (decoded && !decoded.includes('\ufffd')) return decoded;
+  } catch {
+    // ignore
+  }
+  return raw || 'document';
+}
+
+const PORT = Number(process.env.PORT || 18090);
+const VIRTUAL_AI_WEB_URL = process.env.VIRTUAL_AI_WEB_URL || 'http://host.docker.internal:18080';
+const IMAGE_STUDIO_URL = process.env.IMAGE_STUDIO_URL || 'http://host.docker.internal:8787';
+const GIS_MONITOR_URL = process.env.GIS_MONITOR_URL || 'http://host.docker.internal:18095';
+const OLLAMA_URL = process.env.OLLAMA_URL || 'http://host.docker.internal:11434';
+const VIRTUAL_AI_BACKEND_URL = process.env.VIRTUAL_AI_BACKEND_URL || 'http://host.docker.internal:8000';
+const VIRTUAL_AI_ADMIN_API_URL = process.env.VIRTUAL_AI_ADMIN_API_URL || 'http://host.docker.internal:18105';
+const VIRTUAL_AI_LIVE2D_URL = process.env.VIRTUAL_AI_LIVE2D_URL || 'http://host.docker.internal:15967';
+const SD_SERVER_URL = process.env.SD_SERVER_URL || 'http://host.docker.internal:1234';
+
+const SESSION_COOKIE = 'jig_portal_admin';
+const SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+
+function signSession(exp) {
+  const payload = String(exp);
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('hex');
+  return `${payload}.${sig}`;
+}
+
+function parseCookies(req) {
+  const raw = req.headers.cookie || '';
+  const map = {};
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    map[k] = decodeURIComponent(v);
+  }
+  return map;
+}
+
+function isAdminAuthenticated(req) {
+  const token = parseCookies(req)[SESSION_COOKIE];
+  if (!token || !token.includes('.')) return false;
+  const [expStr, sig] = token.split('.');
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Date.now()) return false;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(expStr).digest('hex');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function requireAdmin(req, res, next) {
+  if (!isAdminAuthenticated(req)) {
+    return res.status(401).json({ ok: false, error: '관리자 로그인이 필요합니다.' });
+  }
+  next();
+}
+
+async function probeHttp(url, timeoutMs = 2200) {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), timeoutMs);
+    const r = await fetch(url, { signal: ctrl.signal });
+    clearTimeout(t);
+    return { online: r.status < 500, status: r.status };
+  } catch {
+    return { online: false, status: 0 };
+  }
+}
+
+async function getOllamaInfo() {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 2500);
+    const [tagsRes, psRes] = await Promise.all([
+      fetch(`${OLLAMA_URL}/api/tags`, { signal: ctrl.signal }),
+      fetch(`${OLLAMA_URL}/api/ps`, { signal: ctrl.signal }).catch(() => null),
+    ]);
+    clearTimeout(t);
+    const tags = tagsRes.ok ? await tagsRes.json() : { models: [] };
+    const ps = psRes && psRes.ok ? await psRes.json() : { models: [] };
+    return {
+      online: tagsRes.ok,
+      models: (tags.models || []).map((m) => ({ name: m.name, size: m.size || 0 })),
+      loaded: (ps.models || []).map((m) => ({ name: m.name, sizeVram: m.size_vram || 0 })),
+    };
+  } catch {
+    return { online: false, models: [], loaded: [] };
+  }
+}
+
+async function getImageStudioSummary() {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 2500);
+    const [stRes, medRes] = await Promise.all([
+      fetch(`${IMAGE_STUDIO_URL}/api/status`, { signal: ctrl.signal }),
+      fetch(`${IMAGE_STUDIO_URL}/api/media`, { signal: ctrl.signal }).catch(() => null),
+    ]);
+    clearTimeout(t);
+    const st = stRes.ok ? await stRes.json() : null;
+    const med = medRes && medRes.ok ? await medRes.json() : null;
+    return {
+      online: stRes.ok,
+      activePreset: st?.settings?.activePreset || null,
+      gpuOnline: Boolean(st?.inference?.online),
+      ollamaModel: st?.settings?.ollamaModel || null,
+      mediaCount: Array.isArray(med?.items) ? med.items.length : 0,
+    };
+  } catch {
+    return { online: false, activePreset: null, gpuOnline: false, ollamaModel: null, mediaCount: 0 };
+  }
+}
+
+const app = express();
+app.set('trust proxy', true);
+
+// =========================================================================
+// 1. Reverse Proxy Routes (Mounted BEFORE express.json so bodies stream cleanly!)
+// =========================================================================
+
+// Virtual AI Chat SPA & its root-level assets / Live2D / APIs
+const virtualAiProxy = createProxyMiddleware({
+  target: VIRTUAL_AI_WEB_URL,
+  changeOrigin: true,
+  ws: true,
+  proxyTimeout: 120000,
+  timeout: 120000,
+  on: {
+    error: (_err, _req, res) => {
+      if (!res.headersSent) {
+        res.status(503).send(
+          '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>Virtual AI 오프라인</title><style>body{background:#0b0f19;color:#eef2ff;font-family:sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}div{max-width:460px;padding:28px;background:#131a2b;border:1px solid #26314a;border-radius:14px;text-align:center}a{color:#60a5fa}</style></head><body><div><h2>Virtual AI 서비스가 중지 상태입니다</h2><p>통합 관리자 페이지 또는 데스크톱 컨트롤러에서 Virtual AI 컨테이너를 실행해 주세요.</p><p><a href="/">메인으로 돌아가기</a> · <a href="/admin">통합 관리 페이지</a></p></div></body></html>',
+        );
+      }
+    },
+  },
+});
+
+// /virtual-ai & /virtual-ai/* -> rewrite prefix to / on virtual-ai-web (:18080)
+app.use(
+  '/virtual-ai',
+  createProxyMiddleware({
+    target: VIRTUAL_AI_WEB_URL,
+    changeOrigin: true,
+    ws: true,
+    pathRewrite: (p) => (p === '' || p === '/' ? '/' : p),
+    proxyTimeout: 120000,
+    timeout: 120000,
+    on: {
+      error: (_err, _req, res) => {
+        if (!res.headersSent) {
+          res.status(503).send(
+            '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>Virtual AI 오프라인</title><style>body{background:#0b0f19;color:#eef2ff;font-family:sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}div{max-width:460px;padding:28px;background:#131a2b;border:1px solid #26314a;border-radius:14px;text-align:center}a{color:#60a5fa}</style></head><body><div><h2>Virtual AI 서비스가 현재 중지되어 있습니다</h2><p><a href="/admin">통합 관리 페이지</a> 또는 데스크톱 컨트롤러에서 Virtual AI 서비스를 켜주세요.</p><p><a href="/">← 포트폴리오 메인으로</a></p></div></body></html>',
+          );
+        }
+      },
+    },
+  }),
+);
+
+// Virtual AI frontend root-absolute paths (/assets/*, /live2d/*, /api/chat, /api/tts/synthesize, /api/health)
+app.use('/assets', createProxyMiddleware({ target: VIRTUAL_AI_WEB_URL, changeOrigin: true, pathRewrite: (p) => `/assets${p}` }));
+app.use('/live2d', createProxyMiddleware({ target: VIRTUAL_AI_WEB_URL, changeOrigin: true, pathRewrite: (p) => `/live2d${p}` }));
+app.use('/api/chat', createProxyMiddleware({ target: VIRTUAL_AI_WEB_URL, changeOrigin: true, pathRewrite: () => '/api/chat', proxyTimeout: 120000 }));
+app.use('/api/tts/synthesize', createProxyMiddleware({ target: VIRTUAL_AI_WEB_URL, changeOrigin: true, pathRewrite: () => '/api/tts/synthesize', proxyTimeout: 120000 }));
+app.use('/api/health', createProxyMiddleware({ target: VIRTUAL_AI_WEB_URL, changeOrigin: true, pathRewrite: () => '/api/health' }));
+
+// Local fallback proxy for /make-image/* (Cloudflare also routes /make-image/* directly to :8787)
+app.use(
+  '/make-image',
+  createProxyMiddleware({
+    target: IMAGE_STUDIO_URL,
+    changeOrigin: true,
+    ws: true,
+    pathRewrite: (p) => `/make-image${p}`,
+    proxyTimeout: 300000,
+    timeout: 300000,
+  }),
+);
+
+// GeoPulse GIS Network Monitor (Spring Boot + PostGIS + OpenLayers + SSE)
+app.use((req, res, next) => {
+  if (req.originalUrl === '/gis-monitor') return res.redirect(301, '/gis-monitor/');
+  next();
+});
+app.use(
+  '/gis-monitor',
+  createProxyMiddleware({
+    target: GIS_MONITOR_URL,
+    changeOrigin: true,
+    ws: true,
+    pathRewrite: (p) => `/gis-monitor${p}`,
+    proxyTimeout: 0,
+    timeout: 0,
+    on: {
+      error: (_err, _req, res) => {
+        if (!res.headersSent) {
+          res.status(503).send(
+            '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>GeoPulse 오프라인</title><style>body{background:#0e1116;color:#f3f4f6;font-family:sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}div{max-width:460px;padding:28px;background:#151a22;border:1px solid #27303f;border-radius:12px;text-align:center}a{color:#60a5fa}</style></head><body><div><h2>GIS 네트워크 관제 서비스가 현재 중지되어 있습니다</h2><p><a href="/admin">통합 관리 페이지</a>에서 GeoPulse GIS 컨테이너를 켜주세요.</p><p><a href="/">← 포트폴리오 메인으로</a></p></div></body></html>',
+          );
+        }
+      },
+    },
+  }),
+);
+
+// =========================================================================
+// 2. Portfolio Main Page (/ & /portal/*)
+// =========================================================================
+app.use('/portal/api', express.json({ limit: '2mb' }));
+
+app.get('/portal/api/overview', async (_req, res) => {
+  const [profile, virtualWeb, virtualBackend, imageStudio, gisMonitor] = await Promise.all([
+    Promise.resolve(loadProfile()),
+    probeHttp(`${VIRTUAL_AI_WEB_URL}/`),
+    probeHttp(`${VIRTUAL_AI_BACKEND_URL}/health`),
+    getImageStudioSummary(),
+    probeHttp(`${GIS_MONITOR_URL}/gis-monitor/api/health`),
+  ]);
+
+  res.json({
+    ok: true,
+    profile,
+    liveStatus: {
+      virtualAi: virtualWeb.online && virtualBackend.online,
+      virtualAiWeb: virtualWeb.online,
+      imageStudio: imageStudio.online,
+      imageGpu: imageStudio.gpuOnline,
+      activeImagePreset: imageStudio.activePreset,
+      gisMonitor: gisMonitor.online,
+    },
+  });
+});
+
+app.get('/portal/api/documents/:id/download', (req, res) => {
+  const profile = loadProfile();
+  const doc = (profile.documents || []).find((d) => d.id === req.params.id);
+  if (!doc || !doc.filename) return res.status(404).send('파일을 찾을 수 없습니다.');
+  const filePath = path.join(DOCS_DIR, path.basename(doc.filename));
+  if (!fs.existsSync(filePath)) return res.status(404).send('서버에서 파일을 찾을 수 없습니다.');
+  const downloadName = doc.originalName || doc.filename;
+  const encoded = encodeURIComponent(downloadName);
+  res.setHeader('Content-Disposition', `attachment; filename="document${path.extname(downloadName)}"; filename*=UTF-8''${encoded}`);
+  if (doc.mimeType) res.setHeader('Content-Type', doc.mimeType);
+  res.sendFile(filePath);
+});
+
+app.get('/portal/api/documents/:id/preview', (req, res) => {
+  const profile = loadProfile();
+  const doc = (profile.documents || []).find((d) => d.id === req.params.id);
+  if (!doc || !doc.filename) return res.status(404).send('파일을 찾을 수 없습니다.');
+  const filePath = path.join(DOCS_DIR, path.basename(doc.filename));
+  if (!fs.existsSync(filePath)) return res.status(404).send('서버에서 파일을 찾을 수 없습니다.');
+  const displayName = doc.originalName || doc.filename;
+  const encoded = encodeURIComponent(displayName);
+  res.setHeader('Content-Disposition', `inline; filename="preview${path.extname(displayName)}"; filename*=UTF-8''${encoded}`);
+  if (doc.mimeType) res.setHeader('Content-Type', doc.mimeType);
+  res.sendFile(filePath);
+});
+
+app.use('/portal/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
+app.use('/portal', express.static(path.resolve('./public/portfolio'), { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
+app.get('/', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.resolve('./public/portfolio/index.html'));
+});
+
+// =========================================================================
+// 3. Unified Project Admin Portal (/admin & /admin/api/*)
+// =========================================================================
+app.use('/admin/api', express.json({ limit: '2mb' }));
+
+app.get('/admin/api/session', (req, res) => {
+  res.json({ ok: true, authenticated: isAdminAuthenticated(req) });
+});
+
+app.post('/admin/api/login', (req, res) => {
+  const supplied = String(req.body?.password || '');
+  const expected = loadAdminPassword();
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ ok: false, error: '비밀번호가 올바르지 않습니다.' });
+  }
+  const exp = Date.now() + SESSION_TTL_MS;
+  const token = signSession(exp);
+  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/admin; HttpOnly; SameSite=Lax; Max-Age=86400${isSecure ? '; Secure' : ''}`,
+  );
+  res.json({ ok: true, authenticated: true });
+});
+
+app.post('/admin/api/logout', (_req, res) => {
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Path=/admin; HttpOnly; SameSite=Lax; Max-Age=0`);
+  res.json({ ok: true });
+});
+
+app.put('/admin/api/password', requireAdmin, (req, res) => {
+  const currentPassword = String(req.body?.currentPassword || '');
+  const newPassword = String(req.body?.newPassword || '').trim();
+  if (currentPassword !== loadAdminPassword()) {
+    return res.status(400).json({ ok: false, error: '현재 비밀번호가 일치하지 않습니다.' });
+  }
+  if (newPassword.length < 4) {
+    return res.status(400).json({ ok: false, error: '새 비밀번호는 4자 이상이어야 합니다.' });
+  }
+  saveAdminPassword(newPassword);
+  res.json({ ok: true });
+});
+
+app.get('/admin/api/overview', requireAdmin, async (_req, res) => {
+  const [docker, ollama, imageStudio, healthChecks] = await Promise.all([
+    listManagedGroupsStatus(),
+    getOllamaInfo(),
+    getImageStudioSummary(),
+    Promise.all([
+      probeHttp(`${VIRTUAL_AI_WEB_URL}/`).then((r) => ({ id: 'virtual-web', label: 'Virtual AI Web (:18080)', ...r })),
+      probeHttp(`${VIRTUAL_AI_BACKEND_URL}/health`).then((r) => ({ id: 'virtual-be', label: 'Virtual AI Backend (:8000)', ...r })),
+      probeHttp(`${VIRTUAL_AI_ADMIN_API_URL}/health`).then((r) => ({ id: 'virtual-admin-api', label: 'Memory Admin API (:18105)', ...r })),
+      probeHttp(`${VIRTUAL_AI_LIVE2D_URL}/`).then((r) => ({ id: 'live2d', label: 'Live2D Web (:15967)', ...r })),
+      probeHttp(`${IMAGE_STUDIO_URL}/api/status`).then((r) => ({ id: 'image-web', label: 'Image Studio Web (:8787)', ...r })),
+      probeHttp(`${SD_SERVER_URL}/v1/models`).then((r) => ({ id: 'sd-server', label: 'GPU sd-server (:1234)', ...r })),
+      probeHttp(`${GIS_MONITOR_URL}/gis-monitor/api/health`).then((r) => ({ id: 'gis-monitor', label: 'GIS Network Monitor (:18095)', ...r })),
+    ]),
+  ]);
+
+  res.json({
+    ok: true,
+    docker,
+    ollama,
+    imageStudio,
+    healthChecks,
+    profile: loadProfile(),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.post('/admin/api/containers/:name/:action', requireAdmin, async (req, res) => {
+  try {
+    const result = await controlContainer(req.params.name, req.params.action);
+    res.json({ ok: true, result });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/admin/api/groups/:groupId/:action', requireAdmin, async (req, res) => {
+  try {
+    const results = await controlGroup(req.params.groupId, req.params.action);
+    res.json({ ok: true, results });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/admin/api/containers/:name/logs', requireAdmin, async (req, res) => {
+  try {
+    const logs = await getContainerLogs(req.params.name, req.query.tail);
+    res.json({ ok: true, logs });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Switch Qwen-Image-2.1 preset (Standard <-> Turbo) & restart sd-server
+app.post('/admin/api/image-studio/preset', requireAdmin, async (req, res) => {
+  try {
+    const preset = String(req.body?.preset || '');
+    if (!['standard-uncensored', 'turbo-uncensored'].includes(preset)) {
+      return res.status(400).json({ ok: false, error: '유효하지 않은 프리셋입니다.' });
+    }
+    const r = await fetch(`${IMAGE_STUDIO_URL}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activePreset: preset }),
+    });
+    if (!r.ok) throw new Error(`이미지 스튜디오 설정 변경 실패 (HTTP ${r.status})`);
+    await controlContainer('qwen-image-sd-server', 'restart');
+    res.json({ ok: true, preset });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Unload all Ollama VRAM models on demand
+app.post('/admin/api/ollama/unload', requireAdmin, async (_req, res) => {
+  try {
+    const info = await getOllamaInfo();
+    for (const m of info.loaded) {
+      await fetch(`${OLLAMA_URL}/api/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: m.name, keep_alive: 0 }),
+      }).catch(() => {});
+    }
+    res.json({ ok: true, unloaded: info.loaded.map((m) => m.name) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Portfolio profile editor API
+app.get('/admin/api/profile', requireAdmin, (_req, res) => {
+  res.json({ ok: true, profile: loadProfile() });
+});
+
+app.put('/admin/api/profile', requireAdmin, (req, res) => {
+  try {
+    const saved = saveProfile(req.body);
+    res.json({ ok: true, profile: saved });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Upload profile avatar, hero cover, or project thumbnail
+app.post('/admin/api/profile/upload', requireAdmin, upload.single('image'), (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ ok: false, error: '이미지 파일을 선택해 주세요.' });
+    const slot = String(req.body?.slot || 'avatar'); // 'avatar' | 'cover' | 'project:<id>'
+    const extMap = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif' };
+    const ext = extMap[req.file.mimetype.toLowerCase()] || path.extname(req.file.originalname || '.png') || '.png';
+    const safePrefix = slot.replace(/[^a-z0-9_-]/gi, '_');
+    const filename = `${safePrefix}-${Date.now()}${ext}`;
+    const dest = path.join(UPLOADS_DIR, filename);
+    fs.renameSync(req.file.path, dest);
+
+    const url = `/portal/uploads/${filename}`;
+    const profile = loadProfile();
+
+    const removeOldFile = (oldUrl) => {
+      if (oldUrl && oldUrl.startsWith('/portal/uploads/')) {
+        const oldPath = path.join(UPLOADS_DIR, path.basename(oldUrl));
+        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      }
+    };
+
+    if (slot === 'avatar') {
+      removeOldFile(profile.avatarUrl);
+      profile.avatarUrl = url;
+    } else if (slot === 'cover') {
+      removeOldFile(profile.coverUrl);
+      profile.coverUrl = url;
+    } else if (slot.startsWith('project:')) {
+      const projId = slot.slice('project:'.length);
+      const proj = (profile.projects || []).find((p) => p.id === projId);
+      if (proj) {
+        removeOldFile(proj.imageUrl);
+        proj.imageUrl = url;
+      }
+    }
+
+    const saved = saveProfile(profile);
+    res.json({ ok: true, url, profile: saved });
+  } catch (err) {
+    if (req.file && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/admin/api/profile/upload', requireAdmin, (req, res) => {
+  try {
+    const slot = String(req.body?.slot || '');
+    const profile = loadProfile();
+    const removeOldFile = (oldUrl) => {
+      if (oldUrl && oldUrl.startsWith('/portal/uploads/')) {
+        const oldPath = path.join(UPLOADS_DIR, path.basename(oldUrl));
+        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      }
+    };
+    if (slot === 'avatar') {
+      removeOldFile(profile.avatarUrl);
+      profile.avatarUrl = '';
+    } else if (slot === 'cover') {
+      removeOldFile(profile.coverUrl);
+      profile.coverUrl = '';
+    } else if (slot.startsWith('project:')) {
+      const projId = slot.slice('project:'.length);
+      const proj = (profile.projects || []).find((p) => p.id === projId);
+      if (proj) {
+        removeOldFile(proj.imageUrl);
+        proj.imageUrl = '';
+      }
+    }
+    const saved = saveProfile(profile);
+    res.json({ ok: true, profile: saved });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Upload certificate / portfolio / resume attachment
+app.post('/admin/api/documents/upload', requireAdmin, docUpload.single('file'), (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ ok: false, error: '업로드할 파일을 선택해 주세요.' });
+    const originalName = decodeUploadedFilename(req.file.originalname);
+    const ext = path.extname(originalName).toLowerCase() || '.bin';
+    const id = `doc-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+    const filename = `${id}${ext}`;
+    const dest = path.join(DOCS_DIR, filename);
+    fs.renameSync(req.file.path, dest);
+
+    const title = String(req.body?.title || '').trim() || path.basename(originalName, ext);
+    const category = String(req.body?.category || '포트폴리오').trim() || '포트폴리오';
+    const description = String(req.body?.description || '').trim();
+    const isPrimaryPortfolio = req.body?.isPrimaryPortfolio === 'true' || req.body?.isPrimaryPortfolio === true;
+
+    const profile = loadProfile();
+    profile.documents = Array.isArray(profile.documents) ? profile.documents : [];
+    if (isPrimaryPortfolio) {
+      profile.documents.forEach((d) => {
+        d.isPrimaryPortfolio = false;
+      });
+    }
+
+    const mimeMap = {
+      '.pdf': 'application/pdf',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.gif': 'image/gif',
+      '.txt': 'text/plain; charset=utf-8',
+      '.md': 'text/plain; charset=utf-8',
+    };
+    const mimeType = mimeMap[ext] || req.file.mimetype || 'application/octet-stream';
+
+    const docItem = {
+      id,
+      title,
+      category,
+      description,
+      originalName,
+      filename,
+      mimeType,
+      size: req.file.size || 0,
+      url: `/portal/api/documents/${id}/preview`,
+      isPrimaryPortfolio,
+      uploadedAt: new Date().toISOString(),
+    };
+    profile.documents.unshift(docItem);
+    const saved = saveProfile(profile);
+    res.json({ ok: true, document: docItem, profile: saved });
+  } catch (err) {
+    if (req.file && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.put('/admin/api/documents/:id', requireAdmin, (req, res) => {
+  try {
+    const profile = loadProfile();
+    const list = Array.isArray(profile.documents) ? profile.documents : [];
+    const target = list.find((d) => d.id === req.params.id);
+    if (!target) return res.status(404).json({ ok: false, error: '문서를 찾을 수 없습니다.' });
+
+    if (typeof req.body?.title === 'string') target.title = req.body.title.trim() || target.title;
+    if (typeof req.body?.category === 'string') target.category = req.body.category.trim() || target.category;
+    if (typeof req.body?.description === 'string') target.description = req.body.description.trim();
+    if (typeof req.body?.isPrimaryPortfolio === 'boolean') {
+      if (req.body.isPrimaryPortfolio) {
+        list.forEach((d) => {
+          d.isPrimaryPortfolio = false;
+        });
+      }
+      target.isPrimaryPortfolio = req.body.isPrimaryPortfolio;
+    }
+
+    const saved = saveProfile(profile);
+    res.json({ ok: true, document: target, profile: saved });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/admin/api/documents/:id', requireAdmin, (req, res) => {
+  try {
+    const profile = loadProfile();
+    const list = Array.isArray(profile.documents) ? profile.documents : [];
+    const idx = list.findIndex((d) => d.id === req.params.id);
+    if (idx < 0) return res.status(404).json({ ok: false, error: '문서를 찾을 수 없습니다.' });
+
+    const [removed] = list.splice(idx, 1);
+    if (removed?.filename) {
+      const filePath = path.join(DOCS_DIR, path.basename(removed.filename));
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    }
+    const saved = saveProfile(profile);
+    res.json({ ok: true, profile: saved });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.use('/admin', express.static(path.resolve('./public/admin'), { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
+app.get(['/admin', '/admin/'], (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.resolve('./public/admin/index.html'));
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`[jig-portal] Gateway & Admin listening on http://0.0.0.0:${PORT}`);
+});
