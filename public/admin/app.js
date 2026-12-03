@@ -84,6 +84,20 @@ async function refreshOverview() {
       <div><strong>Ollama VRAM 로드 중:</strong> ${esc(loadedNames)}</div>
     `;
 
+    renderK8sSection(data.k8s);
+    if (typeof window.renderK8sLab === 'function') {
+      window.renderK8sLab(data.k8s, data.docker);
+    }
+    const totalK8s = data.k8s?.totalWorkloads || 0;
+    const readyK8s = data.k8s?.readyWorkloads || 0;
+    const totalDocker = (data.docker?.groups || []).reduce((a, g) => a + (g.totalCount || 0), 0);
+    const runDocker = (data.docker?.groups || []).reduce((a, g) => a + (g.runningCount || 0), 0);
+    const totalBadge = $('#total-svc-badge');
+    if (totalBadge) {
+      totalBadge.textContent = `K8s ${readyK8s}/${totalK8s} + Docker ${runDocker}/${totalDocker} (전체 ${totalK8s + totalDocker}개)`;
+      totalBadge.className = `dot-badge ${readyK8s === totalK8s && runDocker === totalDocker ? 'on' : 'warn'}`;
+    }
+
     const stack = $('#groups-stack');
     if (!data.docker?.dockerOnline) {
       stack.innerHTML = `<div class="panel"><div class="error-msg">Docker API 연결 오류: ${esc(data.docker?.dockerError || '')}</div></div>`;
@@ -160,6 +174,206 @@ async function refreshOverview() {
     }
   } catch (err) {
     console.error(err);
+  }
+}
+
+function renderK8sSection(k8s) {
+  const box = $('#k8s-section');
+  if (!box) return;
+  if (!k8s || !k8s.k8sOnline) {
+    box.innerHTML = `
+      <div class="panel">
+        <div class="group-card-head">
+          <div>
+            <h3>Kubernetes 클러스터 워크로드 <span class="dot-badge off">OFFLINE</span></h3>
+            <div class="muted small">${esc(k8s?.k8sError || 'Kubernetes 클러스터에 연결되지 않았습니다.')}</div>
+          </div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  const allReady = k8s.readyWorkloads === k8s.totalWorkloads && k8s.totalWorkloads > 0;
+  const rows = (k8s.workloads || [])
+    .map((w) => {
+      const kindLabel = w.kind === 'statefulset' ? 'StatefulSet' : 'Deployment';
+      const badgeCls = w.rolling ? 'warn' : w.healthy ? 'on' : 'off';
+      const badgeTxt = w.rolling
+        ? `Rolling (${w.ready}/${w.desired})`
+        : w.stopped
+          ? 'Scaled 0 (중지)'
+          : `${w.ready}/${w.desired} Ready`;
+
+      const podRows = (w.pods || []).length
+        ? w.pods
+            .map(
+              (p) => `
+          <div class="k8s-pod-row">
+            <span class="dot-badge ${p.ready ? 'on' : p.phase === 'Terminating' ? 'warn' : 'off'}">${esc(p.phase)} ${esc(p.readyText)}</span>
+            <span class="k8s-pod-name">${esc(p.name)}</span>
+            <span class="muted small">IP ${esc(p.podIP)} · 재시작 ${p.restarts}회 · ${esc(p.age)}</span>
+            <button type="button" class="btn btn-xs btn-secondary act-k8s-log" data-pod="${esc(p.name)}">📄 로그</button>
+          </div>`,
+            )
+            .join('')
+        : '<span class="muted small">실행 중인 Pod 없음</span>';
+
+      const scaleBtns = [];
+      if (w.allowStop) {
+        if (w.desired === 0) {
+          scaleBtns.push(
+            `<button type="button" class="btn btn-xs btn-green act-k8s-scale" data-kind="${esc(w.kind)}" data-name="${esc(w.name)}" data-replicas="1">▶ 기동 (1)</button>`,
+          );
+        } else {
+          scaleBtns.push(
+            `<button type="button" class="btn btn-xs btn-danger act-k8s-scale" data-kind="${esc(w.kind)}" data-name="${esc(w.name)}" data-replicas="0">■ 중지 (0)</button>`,
+          );
+        }
+      }
+      if (w.maxReplicas > 1 && w.desired > 0) {
+        if (w.desired < 2) {
+          scaleBtns.push(
+            `<button type="button" class="btn btn-xs btn-cyan act-k8s-scale" data-kind="${esc(w.kind)}" data-name="${esc(w.name)}" data-replicas="2">⬆ 확장 (2)</button>`,
+          );
+        } else {
+          scaleBtns.push(
+            `<button type="button" class="btn btn-xs btn-secondary act-k8s-scale" data-kind="${esc(w.kind)}" data-name="${esc(w.name)}" data-replicas="1">⬇ 축소 (1)</button>`,
+          );
+        }
+      }
+
+      return `
+      <tr>
+        <td>
+          <div>
+            <span class="k8s-kind-pill ${w.kind === 'statefulset' ? 'sts' : ''}">${kindLabel}</span>
+            <strong class="ctr-name">${esc(w.name)}</strong>
+            <a href="${esc(w.url)}" target="_blank" class="muted small" style="margin-left:6px;">↗</a>
+          </div>
+          <div class="muted small">${esc(w.label)} — ${esc(w.role)}</div>
+          <div class="muted small mono">image: ${esc(w.image)} · :${esc(w.port)}</div>
+        </td>
+        <td>
+          <span class="dot-badge ${badgeCls}">${badgeTxt}</span>
+          <div class="muted small" style="margin-top:4px;">${esc(w.strategy)}</div>
+        </td>
+        <td><div class="k8s-pods-col">${podRows}</div></td>
+        <td>
+          <div class="ctr-actions">
+            <button type="button" class="btn btn-xs btn-primary act-k8s-restart" data-kind="${esc(w.kind)}" data-name="${esc(w.name)}" ${w.desired === 0 ? 'disabled' : ''}>🔄 무중단 재시작</button>
+            ${scaleBtns.join('')}
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join('');
+
+  const ingressHtml = (k8s.ingresses || [])
+    .map((ing) => {
+      const badge = ing.bufferingOff ? ' <span class="dot-badge on">SSE 버퍼링 OFF</span>' : '';
+      const lines = (ing.paths || [])
+        .map(
+          (p) =>
+            `<div class="k8s-route-line"><span>${esc(p.path)} <span class="muted">(${esc(p.pathType)})</span></span><span>→ ${esc(p.service)}</span></div>`,
+        )
+        .join('');
+      return `<div style="margin-bottom:8px;"><strong>${esc(ing.name)}</strong>${badge}${lines}</div>`;
+    })
+    .join('');
+
+  const pvcHtml = (k8s.pvcs || []).length
+    ? k8s.pvcs
+        .map(
+          (p) =>
+            `<div class="k8s-route-line"><span>${esc(p.name)} (${esc(p.storageClass)})</span><span>${esc(p.capacity)} · <strong style="color:var(--green-text);">${esc(p.phase)}</strong></span></div>`,
+        )
+        .join('')
+    : '<div class="muted small">연결된 PVC 없음</div>';
+
+  box.innerHTML = `
+    <div class="panel">
+      <div class="group-card-head">
+        <div>
+          <h3>
+            Kubernetes 클러스터 워크로드 (Namespace: <code>${esc(k8s.namespace)}</code>)
+            <span class="dot-badge ${allReady ? 'on' : 'warn'}">${k8s.readyWorkloads}/${k8s.totalWorkloads} Ready</span>
+          </h3>
+          <div class="muted small">In-Cluster RBAC (ServiceAccount: jig-portal-admin-sa) · RollingUpdate(maxUnavailable: 0) 무중단 재시작 · Replicas 스케일링 · Pod 실시간 로그</div>
+        </div>
+      </div>
+      <table class="ctr-table">
+        <thead>
+          <tr>
+            <th>워크로드 / 역할</th>
+            <th>상태 / 전략</th>
+            <th>실행 중 Pod</th>
+            <th style="text-align:right">K8s 제어</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <div class="k8s-meta-strip">
+        <div class="k8s-meta-box">
+          <h4>NGINX Ingress 라우팅 (${(k8s.ingresses || []).length}개)</h4>
+          ${ingressHtml || '<div class="muted small">Ingress 없음</div>'}
+        </div>
+        <div class="k8s-meta-box">
+          <h4>영속 볼륨 클레임 (PVC)</h4>
+          ${pvcHtml}
+        </div>
+      </div>
+    </div>`;
+
+  box.querySelectorAll('.act-k8s-restart').forEach((btn) => {
+    btn.addEventListener('click', () => runK8sRestart(btn.dataset.kind, btn.dataset.name, btn));
+  });
+  box.querySelectorAll('.act-k8s-scale').forEach((btn) => {
+    btn.addEventListener('click', () => runK8sScale(btn.dataset.kind, btn.dataset.name, Number(btn.dataset.replicas), btn));
+  });
+  box.querySelectorAll('.act-k8s-log').forEach((btn) => {
+    btn.addEventListener('click', () => openPodLogs(btn.dataset.pod));
+  });
+}
+
+async function runK8sRestart(kind, name, btn) {
+  if (btn) btn.disabled = true;
+  toast(`K8s ${kind}/${name} 무중단 롤링 재시작 요청 중...`);
+  try {
+    await api(`/admin/api/k8s/${encodeURIComponent(kind)}/${encodeURIComponent(name)}/restart`, { method: 'POST' });
+    toast(`${kind}/${name} RollingUpdate 시작됨 (새 Pod Ready 후 구 Pod 교체)`, 'ok');
+    setTimeout(refreshOverview, 1200);
+  } catch (err) {
+    toast(err.message, 'err');
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runK8sScale(kind, name, replicas, btn) {
+  if (btn) btn.disabled = true;
+  toast(`K8s ${kind}/${name} replicas=${replicas} 스케일 변경 중...`);
+  try {
+    await api(`/admin/api/k8s/${encodeURIComponent(kind)}/${encodeURIComponent(name)}/scale`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ replicas }),
+    });
+    toast(`${kind}/${name} 복제본을 ${replicas}개로 변경했습니다.`, 'ok');
+    setTimeout(refreshOverview, 1200);
+  } catch (err) {
+    toast(err.message, 'err');
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function openPodLogs(podName) {
+  $('#log-modal-title').textContent = `K8s Pod 로그: ${podName} (최근 150줄)`;
+  $('#log-viewer').textContent = 'Pod 로그 불러오는 중...';
+  $('#log-modal').classList.remove('hidden');
+  try {
+    const res = await api(`/admin/api/k8s/pods/${encodeURIComponent(podName)}/logs?tail=150`);
+    $('#log-viewer').textContent = res.logs || '(출력된 로그가 없습니다)';
+  } catch (err) {
+    $('#log-viewer').textContent = `오류: ${err.message}`;
   }
 }
 
@@ -771,6 +985,7 @@ function bindEvents() {
   });
 
   $('#btn-goto-docs')?.addEventListener('click', () => switchTab('documents'));
+  $('#btn-goto-k8s-lab')?.addEventListener('click', () => switchTab('k8s-lab'));
 
   // Auto-fill title & default primary flag when choosing a portfolio file
   $('#doc-file')?.addEventListener('change', (e) => {
@@ -875,9 +1090,33 @@ function bindEvents() {
   $('#log-modal').addEventListener('click', (e) => {
     if (e.target.id === 'log-modal') $('#log-modal').classList.add('hidden');
   });
+  $('#spec-modal-close')?.addEventListener('click', () => $('#spec-modal').classList.add('hidden'));
+  $('#spec-modal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'spec-modal') $('#spec-modal').classList.add('hidden');
+  });
 }
 
+window.jigApi = api;
+window.jigToast = toast;
+window.jigRefreshOverview = refreshOverview;
+window.jigRunK8sRestart = runK8sRestart;
+window.jigRunK8sScale = runK8sScale;
+window.jigOpenPodLogs = openPodLogs;
+
 async function boot() {
+  const syncAdminTheme = () => {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const b = $('#btn-admin-theme');
+    if (b) b.textContent = isDark ? '☀ 라이트' : '☾ 다크';
+  };
+  syncAdminTheme();
+  $('#btn-admin-theme')?.addEventListener('click', () => {
+    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('jig_portal_theme_v2', next); } catch {}
+    syncAdminTheme();
+  });
+
   bindEvents();
   try {
     const r = await fetch('/admin/api/session', { credentials: 'same-origin' });

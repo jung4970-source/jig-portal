@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>K8s 관제 대시보드 — jig-project.xyz (Read-Only)</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('jig_portal_theme_v2');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        } else {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="/k8s-monitor/styles.css?v=3" />
+</head>
+<body>
+  <!-- Slim NOC Topbar (Reference Style) -->
+  <header class="noc-topbar">
+    <div class="noc-brand">
+      <span class="noc-logo">K8S</span>
+      <h1>클러스터 관제 대시보드</h1>
+      <span class="noc-divider"></span>
+      <span class="noc-subtitle">jig-project.xyz · Namespace <strong>jig-prod</strong></span>
+      <span class="noc-readonly-tag">읽기 전용 · Read-Only</span>
+    </div>
+    <div class="noc-top-actions">
+      <span class="noc-updated" id="updated-meta">동기화 중...</span>
+      <a href="/" class="noc-icon-btn" title="이력서 · 포트폴리오로 돌아가기">
+        <span>← 이력서 · 포트폴리오</span>
+      </a>
+      <button type="button" class="noc-icon-btn" id="btn-refresh" title="지금 새로고침">↻</button>
+      <button type="button" class="noc-icon-btn" id="btn-theme" title="라이트 / 다크 모드 전환">
+        <span id="theme-icon">☾</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main 2-Column NOC Workspace -->
+  <div class="noc-shell">
+    <!-- LEFT MAIN COLUMN (~76%) -->
+    <main class="noc-main">
+      <!-- 4 Top KPI Strip (Left-Accent Bar Style) -->
+      <section class="kpi-strip" id="kpi-strip"></section>
+
+      <!-- Interactive SVG Topology Canvas -->
+      <section class="noc-panel topo-panel">
+        <div class="panel-bar">
+          <div class="panel-bar-left">
+            <span class="panel-chip">jig-prod · 서비스 토폴로지</span>
+            <div class="topo-filter-group" id="topo-filters">
+              <button type="button" class="topo-tab active" data-view="all">전체 구성도</button>
+              <button type="button" class="topo-tab" data-view="k8s">K8s 클러스터</button>
+              <button type="button" class="topo-tab" data-view="hybrid">하이브리드 GPU · AI</button>
+            </div>
+          </div>
+          <div class="panel-bar-right">
+            <span class="topo-legend-inline">
+              <i class="lg-line http"></i>HTTP
+              <i class="lg-line sse"></i>SSE 스트림
+              <i class="lg-line hybrid"></i>호스트 브릿지
+            </span>
+            <button type="button" class="mini-ctrl" id="btn-toggle-poll" title="자동 갱신 일시정지/재개">❚❚</button>
+          </div>
+        </div>
+
+        <div class="topo-canvas-wrap">
+          <svg id="topo-svg" viewBox="0 0 1180 510" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Kubernetes 실시간 서비스 구성도"></svg>
+          <div class="topo-hint">노드를 클릭하면 하단에 해당 리소스의 실시간 상세 스펙(Deployment 전략 · Probe · CPU/RAM Quota · Pod)이 표시됩니다.</div>
+        </div>
+
+        <!-- Selected Node Compact Inspector Strip -->
+        <div class="node-inspector" id="node-inspector"></div>
+      </section>
+
+      <!-- Bottom Compact Tabbed Table (Events / Workloads / Ingress / Hybrid) -->
+      <section class="noc-panel table-panel">
+        <div class="panel-bar">
+          <div class="panel-bar-left">
+            <span class="panel-alert-dot"></span>
+            <div class="bottom-tabs" id="bottom-tabs">
+              <button type="button" class="btab active" data-btab="events">클러스터 이벤트 (Events)</button>
+              <button type="button" class="btab" data-btab="workloads">워크로드 · Pod</button>
+              <button type="button" class="btab" data-btab="ingress">Ingress · Service 라우팅</button>
+              <button type="button" class="btab" data-btab="hybrid">하이브리드 호스트 컨테이너</button>
+            </div>
+          </div>
+          <div class="panel-bar-right">
+            <span class="table-count" id="table-count">-</span>
+          </div>
+        </div>
+        <div class="table-scroll" id="bottom-table-wrap"></div>
+      </section>
+    </main>
+
+    <!-- RIGHT NARROW INVENTORY SIDEBAR (~24%, Reference Style) -->
+    <aside class="noc-sidebar" id="noc-sidebar"></aside>
+  </div>
+
+  <script src="/k8s-monitor/app.js?v=3"></script>
+</body>
+</html>

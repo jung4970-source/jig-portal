@@ -11,6 +11,13 @@ import {
   getContainerLogs,
 } from './dockerApi.js';
 import {
+  getK8sClusterStatus,
+  rolloutRestartWorkload,
+  scaleWorkload,
+  deletePodForSelfHealing,
+  getPodLogs,
+} from './k8sApi.js';
+import {
   UPLOADS_DIR,
   DOCS_DIR,
   ensureDataDir,
@@ -214,6 +221,8 @@ app.use('/live2d', createProxyMiddleware({ target: VIRTUAL_AI_WEB_URL, changeOri
 app.use('/api/chat', createProxyMiddleware({ target: VIRTUAL_AI_WEB_URL, changeOrigin: true, pathRewrite: () => '/api/chat', proxyTimeout: 120000 }));
 app.use('/api/tts/synthesize', createProxyMiddleware({ target: VIRTUAL_AI_WEB_URL, changeOrigin: true, pathRewrite: () => '/api/tts/synthesize', proxyTimeout: 120000 }));
 app.use('/api/health', createProxyMiddleware({ target: VIRTUAL_AI_WEB_URL, changeOrigin: true, pathRewrite: () => '/api/health' }));
+app.use('/api/vtuber/status', createProxyMiddleware({ target: VIRTUAL_AI_WEB_URL, changeOrigin: true, pathRewrite: () => '/api/vtuber/status' }));
+app.use('/api/vtuber/ingest', createProxyMiddleware({ target: VIRTUAL_AI_WEB_URL, changeOrigin: true, pathRewrite: () => '/api/vtuber/ingest', proxyTimeout: 120000 }));
 
 // Local fallback proxy for /make-image/* (Cloudflare also routes /make-image/* directly to :8787)
 app.use(
@@ -260,18 +269,22 @@ app.use(
 app.use('/portal/api', express.json({ limit: '2mb' }));
 
 app.get('/portal/api/overview', async (_req, res) => {
-  const [profile, virtualWeb, virtualBackend, imageStudio, gisMonitor] = await Promise.all([
+  const [profile, virtualWeb, virtualBackend, imageStudio, gisMonitor, k8s] = await Promise.all([
     Promise.resolve(loadProfile()),
     probeHttp(`${VIRTUAL_AI_WEB_URL}/`),
     probeHttp(`${VIRTUAL_AI_BACKEND_URL}/health`),
     getImageStudioSummary(),
     probeHttp(`${GIS_MONITOR_URL}/gis-monitor/api/health`),
+    getK8sClusterStatus(),
   ]);
 
   res.json({
     ok: true,
     profile,
     liveStatus: {
+      k8sCluster: Boolean(k8s.k8sOnline && k8s.readyWorkloads > 0),
+      k8sReadyWorkloads: k8s.readyWorkloads || 0,
+      k8sTotalWorkloads: k8s.totalWorkloads || 0,
       virtualAi: virtualWeb.online && virtualBackend.online,
       virtualAiWeb: virtualWeb.online,
       imageStudio: imageStudio.online,
@@ -279,6 +292,102 @@ app.get('/portal/api/overview', async (_req, res) => {
       activeImagePreset: imageStudio.activePreset,
       gisMonitor: gisMonitor.online,
     },
+  });
+});
+
+// Public Read-Only Kubernetes Showcase Monitor API (sanitized: no secrets, no host paths, no control actions)
+app.get('/portal/api/k8s-monitor', async (_req, res) => {
+  const [k8s, docker, ollama] = await Promise.all([
+    getK8sClusterStatus(),
+    listManagedGroupsStatus(),
+    getOllamaInfo(),
+  ]);
+
+  const workloads = (k8s.workloads || []).map((w) => ({
+    kind: w.kind,
+    name: w.name,
+    label: w.label,
+    role: w.role,
+    url: w.url,
+    port: w.port,
+    desired: w.desired,
+    ready: w.ready,
+    healthy: w.healthy,
+    rolling: w.rolling,
+    stopped: w.stopped,
+    strategy: w.strategy,
+    rollingDetail: w.rollingDetail,
+    resources: w.resources,
+    probes: w.probes,
+    pods: (w.pods || []).map((p) => ({
+      name: p.name,
+      phase: p.phase,
+      ready: p.ready,
+      readyText: p.readyText,
+      restarts: p.restarts,
+      age: p.age,
+    })),
+  }));
+
+  const hybridGroups = (docker.groups || []).map((g) => ({
+    id: g.id,
+    name: g.name,
+    description: g.description,
+    url: g.url,
+    runningCount: g.runningCount,
+    totalCount: g.totalCount,
+    allRunning: g.allRunning,
+    containers: (g.containers || []).map((c) => ({
+      name: c.name,
+      role: c.role,
+      port: c.port,
+      running: c.running,
+      state: c.state,
+    })),
+  }));
+
+  const hybridRunning = hybridGroups.reduce((a, g) => a + (g.runningCount || 0), 0);
+  const hybridTotal = hybridGroups.reduce((a, g) => a + (g.totalCount || 0), 0);
+  const totalPods = (k8s.pods || []).length;
+  const readyPods = (k8s.pods || []).filter((p) => p.ready).length;
+
+  res.json({
+    ok: true,
+    readOnly: true,
+    updatedAt: new Date().toISOString(),
+    cluster: {
+      online: Boolean(k8s.k8sOnline),
+      namespace: k8s.namespace || 'jig-prod',
+      runtime: 'Kubernetes (kubeadm) + NGINX Ingress + Hybrid Docker',
+      readyWorkloads: k8s.readyWorkloads || 0,
+      totalWorkloads: k8s.totalWorkloads || 0,
+      readyPods,
+      totalPods,
+      ingressCount: (k8s.ingresses || []).length,
+      pvcCount: (k8s.pvcs || []).length,
+      hybridRunning,
+      hybridTotal,
+      ollamaOnline: Boolean(ollama.online),
+      ollamaModelsCount: (ollama.models || []).length,
+    },
+    workloads,
+    services: (k8s.services || []).map((s) => ({
+      name: s.name,
+      type: s.type,
+      ports: s.ports,
+      dns: s.dns,
+    })),
+    ingresses: k8s.ingresses || [],
+    pvcs: k8s.pvcs || [],
+    hybridGroups,
+    events: (k8s.events || []).slice(0, 15).map((e) => ({
+      type: e.type,
+      reason: e.reason,
+      object: e.object,
+      message: e.message,
+      count: e.count,
+      age: e.age,
+    })),
   });
 });
 
@@ -310,6 +419,18 @@ app.get('/portal/api/documents/:id/preview', (req, res) => {
 
 app.use('/portal/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
 app.use('/portal', express.static(path.resolve('./public/portfolio'), { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
+
+// Public Read-Only Kubernetes Architecture & Live Status Monitor (/k8s-monitor/)
+app.use((req, res, next) => {
+  if (req.originalUrl === '/k8s-monitor') return res.redirect(301, '/k8s-monitor/');
+  next();
+});
+app.use('/k8s-monitor', express.static(path.resolve('./public/k8s-monitor'), { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
+app.get('/k8s-monitor/', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.resolve('./public/k8s-monitor/index.html'));
+});
+
 app.get('/', (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.resolve('./public/portfolio/index.html'));
@@ -361,23 +482,25 @@ app.put('/admin/api/password', requireAdmin, (req, res) => {
 });
 
 app.get('/admin/api/overview', requireAdmin, async (_req, res) => {
-  const [docker, ollama, imageStudio, healthChecks] = await Promise.all([
+  const [k8s, docker, ollama, imageStudio, healthChecks] = await Promise.all([
+    getK8sClusterStatus(),
     listManagedGroupsStatus(),
     getOllamaInfo(),
     getImageStudioSummary(),
     Promise.all([
-      probeHttp(`${VIRTUAL_AI_WEB_URL}/`).then((r) => ({ id: 'virtual-web', label: 'Virtual AI Web (:18080)', ...r })),
-      probeHttp(`${VIRTUAL_AI_BACKEND_URL}/health`).then((r) => ({ id: 'virtual-be', label: 'Virtual AI Backend (:8000)', ...r })),
-      probeHttp(`${VIRTUAL_AI_ADMIN_API_URL}/health`).then((r) => ({ id: 'virtual-admin-api', label: 'Memory Admin API (:18105)', ...r })),
-      probeHttp(`${VIRTUAL_AI_LIVE2D_URL}/`).then((r) => ({ id: 'live2d', label: 'Live2D Web (:15967)', ...r })),
-      probeHttp(`${IMAGE_STUDIO_URL}/api/status`).then((r) => ({ id: 'image-web', label: 'Image Studio Web (:8787)', ...r })),
-      probeHttp(`${SD_SERVER_URL}/v1/models`).then((r) => ({ id: 'sd-server', label: 'GPU sd-server (:1234)', ...r })),
-      probeHttp(`${GIS_MONITOR_URL}/gis-monitor/api/health`).then((r) => ({ id: 'gis-monitor', label: 'GIS Network Monitor (:18095)', ...r })),
+      probeHttp(`${GIS_MONITOR_URL}/gis-monitor/api/health`).then((r) => ({ id: 'gis-monitor', label: 'GIS 관제 앱 (K8s :18095)', ...r })),
+      probeHttp(`${IMAGE_STUDIO_URL}/api/status`).then((r) => ({ id: 'image-web', label: 'Image Studio Web (K8s :8787)', ...r })),
+      probeHttp(`${SD_SERVER_URL}/v1/models`).then((r) => ({ id: 'sd-server', label: 'GPU sd-server (Host :1234)', ...r })),
+      probeHttp(`${VIRTUAL_AI_WEB_URL}/`).then((r) => ({ id: 'virtual-web', label: 'Virtual AI Web (Host :18080)', ...r })),
+      probeHttp(`${VIRTUAL_AI_BACKEND_URL}/health`).then((r) => ({ id: 'virtual-be', label: 'Virtual AI Backend (Host :8000)', ...r })),
+      probeHttp(`${VIRTUAL_AI_ADMIN_API_URL}/health`).then((r) => ({ id: 'virtual-admin-api', label: 'Memory Admin API (Host :18105)', ...r })),
+      probeHttp(`${VIRTUAL_AI_LIVE2D_URL}/`).then((r) => ({ id: 'live2d', label: 'Live2D Web (Host :15967)', ...r })),
     ]),
   ]);
 
   res.json({
     ok: true,
+    k8s,
     docker,
     ollama,
     imageStudio,
@@ -385,6 +508,42 @@ app.get('/admin/api/overview', requireAdmin, async (_req, res) => {
     profile: loadProfile(),
     timestamp: new Date().toISOString(),
   });
+});
+
+app.post('/admin/api/k8s/:kind/:name/restart', requireAdmin, async (req, res) => {
+  try {
+    const result = await rolloutRestartWorkload(req.params.kind, req.params.name);
+    res.json({ ok: true, result });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/admin/api/k8s/:kind/:name/scale', requireAdmin, async (req, res) => {
+  try {
+    const result = await scaleWorkload(req.params.kind, req.params.name, req.body?.replicas);
+    res.json({ ok: true, result });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/admin/api/k8s/pods/:podName', requireAdmin, async (req, res) => {
+  try {
+    const result = await deletePodForSelfHealing(req.params.podName);
+    res.json({ ok: true, result });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/admin/api/k8s/pods/:podName/logs', requireAdmin, async (req, res) => {
+  try {
+    const logs = await getPodLogs(req.params.podName, req.query.tail);
+    res.json({ ok: true, logs });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
 });
 
 app.post('/admin/api/containers/:name/:action', requireAdmin, async (req, res) => {

@@ -1,10 +1,23 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>JIG Project 통합 관리 (/admin)</title>
-  <link rel="stylesheet" href="/admin/styles.css?v=3" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('jig_portal_theme_v2');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        } else {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="/admin/styles.css?v=6" />
 </head>
 <body>
   <!-- Login Screen -->
@@ -30,12 +43,13 @@
         <div class="brand-mark">JIG</div>
         <div>
           <h1>JIG 통합 프로젝트 관리</h1>
-          <p class="sub">Virtual AI · Qwen-Image 2.1 · Portfolio Gateway</p>
+          <p class="sub">Kubernetes (jig-prod) · NGINX Ingress · Hybrid GPU &amp; Virtual AI</p>
         </div>
       </div>
 
       <nav class="nav-tabs">
-        <button type="button" class="nav-tab active" data-tab="services">서비스 · Docker 제어</button>
+        <button type="button" class="nav-tab active" data-tab="services">서비스 · 하이브리드 제어</button>
+        <button type="button" class="nav-tab" data-tab="k8s-lab">☸️ K8s 제어 · 학습실</button>
         <button type="button" class="nav-tab" data-tab="portfolio">이력서 · 포트폴리오 편집</button>
         <button type="button" class="nav-tab" data-tab="documents">증명서 · 파일 관리</button>
         <button type="button" class="nav-tab" data-tab="security">보안 설정</button>
@@ -43,25 +57,28 @@
 
       <div class="top-links">
         <a href="/" class="btn btn-xs btn-secondary" target="_blank">메인 /</a>
+        <a href="/k8s-monitor/" class="btn btn-xs btn-secondary" target="_blank">K8s 관제</a>
         <a href="/gis-monitor/" class="btn btn-xs btn-secondary" target="_blank">GIS 관제</a>
         <a href="/virtual-ai" class="btn btn-xs btn-secondary" target="_blank">Virtual AI</a>
         <a href="/make-image/" class="btn btn-xs btn-secondary" target="_blank">이미지 생성</a>
-        <a href="https://admin.jig-project.xyz" class="btn btn-xs btn-cyan" target="_blank">기존 Virtual AI 어드민 ↗</a>
+        <a href="https://admin.jig-project.xyz" class="btn btn-xs btn-cyan" target="_blank">Virtual AI 어드민 ↗</a>
+        <button type="button" class="btn btn-xs btn-secondary" id="btn-admin-theme" title="라이트/다크 전환">☾ 다크</button>
         <button type="button" class="btn btn-xs btn-danger" id="btn-logout">로그아웃</button>
       </div>
     </header>
 
     <main class="main-wrap">
-      <!-- TAB 1: Services & Docker Control -->
+      <!-- TAB 1: Kubernetes & Hybrid Docker Control -->
       <section class="tab-panel active" id="tab-services">
         <div class="panel master-bar">
           <div class="master-left">
-            <h2>전체 프로젝트 통합 제어</h2>
+            <h2>전체 14개 서비스 통합 제어 <span class="dot-badge on" id="total-svc-badge">K8s 4 + Docker 10</span></h2>
             <span class="muted small" id="last-updated">상태 조회 중...</span>
           </div>
           <div class="master-actions">
-            <button type="button" class="btn btn-green" id="btn-all-start">▶ 전체 켜기</button>
-            <button type="button" class="btn btn-danger" id="btn-all-stop">■ 전체 끄기</button>
+            <button type="button" class="btn btn-cyan" id="btn-goto-k8s-lab">☸️ K8s 제어 · 학습실 열기</button>
+            <button type="button" class="btn btn-green" id="btn-all-start">▶ 하이브리드 Docker 켜기</button>
+            <button type="button" class="btn btn-danger" id="btn-all-stop">■ 하이브리드 Docker 끄기</button>
             <button type="button" class="btn btn-secondary" id="btn-ollama-unload">🧹 Ollama VRAM 비우기</button>
             <button type="button" class="btn btn-secondary" id="btn-refresh">🔄 새로고침</button>
           </div>
@@ -87,10 +104,18 @@
           </div>
         </div>
 
+        <div id="k8s-section"></div>
         <div class="groups-stack" id="groups-stack"></div>
       </section>
 
-      <!-- TAB 2: Resume & Portfolio Editor -->
+      <!-- TAB 2: Kubernetes Control & Beginner Learning Lab -->
+      <section class="tab-panel" id="tab-k8s-lab">
+        <div id="k8s-lab-root">
+          <div class="panel"><span class="muted">Kubernetes 클러스터 상태를 불러오는 중...</span></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Resume & Portfolio Editor -->
       <section class="tab-panel" id="tab-portfolio">
         <!-- Photo & Media Upload Card -->
         <div class="panel">
@@ -415,7 +440,19 @@
     </div>
   </div>
 
+  <!-- Spec Inspector Modal -->
+  <div class="modal-backdrop hidden" id="spec-modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="spec-modal-title">Kubernetes 리소스 상세</h3>
+        <button type="button" class="btn btn-xs btn-secondary" id="spec-modal-close">닫기</button>
+      </div>
+      <div class="spec-body" id="spec-modal-body"></div>
+    </div>
+  </div>
+
   <div class="toast-box" id="toast-box"></div>
-  <script src="/admin/app.js?v=4"></script>
+  <script src="/admin/k8sLab.js?v=2"></script>
+  <script src="/admin/app.js?v=7"></script>
 </body>
 </html>

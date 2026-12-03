@@ -4,8 +4,17 @@ const DOCKER_SOCKET = process.env.DOCKER_SOCKET || '/var/run/docker.sock';
 
 export const MANAGED_GROUPS = [
   {
+    id: 'gpu-inference',
+    name: 'GPU 추론 서버 (호스트 CUDA Docker)',
+    description: 'RTX 4060 8GB VRAM CUDA 패스스루 전용 컨테이너 · K8s 이미지 스튜디오와 하이브리드 연동',
+    url: '/make-image/',
+    containers: [
+      { name: 'qwen-image-sd-server', role: 'CUDA GPU 추론 서버 (sd-server)', port: '1234' },
+    ],
+  },
+  {
     id: 'virtual-ai',
-    name: 'Virtual AI 채팅 서비스',
+    name: 'Virtual AI 채팅 서비스 (호스트 Docker 9개 컨테이너)',
     description: 'Live2D 아바타 · 실시간 STT/TTS 음성 · 장기기억 RAG 백엔드 · PostgreSQL(pgvector)',
     url: '/virtual-ai',
     containers: [
@@ -19,34 +28,6 @@ export const MANAGED_GROUPS = [
       { name: 'virtual-ai-web', role: 'Virtual AI 웹 프론트엔드', port: '18080' },
       { name: 'virtual-ai-admin-integration-step417', role: 'Virtual AI 메모리 어드민 웹', port: '19084' },
     ],
-  },
-  {
-    id: 'image-studio',
-    name: 'Qwen-Image 2.1 이미지·영상 스튜디오',
-    description: 'RTX 4060 CUDA GGUF 추론 서버 · FFmpeg 영상 합성 · Ollama 프롬프트 최적화',
-    url: '/make-image/',
-    containers: [
-      { name: 'qwen-image-sd-server', role: 'CUDA GPU 추론 서버 (sd-server)', port: '1234' },
-      { name: 'qwen-image-studio-web', role: '이미지·영상 웹 스튜디오', port: '8787' },
-    ],
-  },
-  {
-    id: 'gis-monitor',
-    name: 'GeoPulse GIS 실시간 네트워크 관제',
-    description: 'Java 11 · Spring Boot 2.7 · PostgreSQL/PostGIS · OpenLayers · SSE 실시간 감시 · Apache POI',
-    url: '/gis-monitor/',
-    containers: [
-      { name: 'gis-monitor-db', role: 'PostgreSQL 15 + PostGIS 공간 DB', port: '5432' },
-      { name: 'gis-monitor-app', role: 'Spring Boot GIS 관제 웹·API', port: '18095' },
-    ],
-  },
-  {
-    id: 'portal',
-    name: 'JIG 메인 포털 & 통합 게이트웨이',
-    description: '개인 포트폴리오 메인 · 통합 리버스 프록시 · 통합 어드민',
-    url: '/',
-    readOnly: true,
-    containers: [{ name: 'jig-portal-gateway', role: '통합 포털 게이트웨이', port: '18090' }],
   },
 ];
 
