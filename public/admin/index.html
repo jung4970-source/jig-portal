@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
   <title>JIG Project 통합 관리 (/admin)</title>
   <script>
     (function () {
@@ -17,7 +18,7 @@
     })();
   </script>
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link rel="stylesheet" href="/admin/styles.css?v=6" />
+  <link rel="stylesheet" href="/admin/styles.css?v=8" />
 </head>
 <body>
   <!-- Login Screen -->
@@ -43,12 +44,14 @@
         <div class="brand-mark">JIG</div>
         <div>
           <h1>JIG 통합 프로젝트 관리</h1>
-          <p class="sub">Kubernetes (jig-prod) · NGINX Ingress · Hybrid GPU &amp; Virtual AI</p>
+          <p class="sub">Kubernetes (jig-prod) · NGINX Ingress · Hybrid AI Trading (ATP) · GPU · Virtual AI</p>
         </div>
       </div>
 
       <nav class="nav-tabs">
         <button type="button" class="nav-tab active" data-tab="services">서비스 · 하이브리드 제어</button>
+        <button type="button" class="nav-tab" data-tab="visitors">📊 방문자 통계</button>
+        <button type="button" class="nav-tab" data-tab="atp-trading">📈 AI 자동매매 (ATP)</button>
         <button type="button" class="nav-tab" data-tab="k8s-lab">☸️ K8s 제어 · 학습실</button>
         <button type="button" class="nav-tab" data-tab="portfolio">이력서 · 포트폴리오 편집</button>
         <button type="button" class="nav-tab" data-tab="documents">증명서 · 파일 관리</button>
@@ -57,11 +60,12 @@
 
       <div class="top-links">
         <a href="/" class="btn btn-xs btn-secondary" target="_blank">메인 /</a>
+        <a href="/ATP/" class="btn btn-xs btn-secondary" target="_blank">AI 투자(공개)</a>
         <a href="/k8s-monitor/" class="btn btn-xs btn-secondary" target="_blank">K8s 관제</a>
         <a href="/gis-monitor/" class="btn btn-xs btn-secondary" target="_blank">GIS 관제</a>
         <a href="/virtual-ai" class="btn btn-xs btn-secondary" target="_blank">Virtual AI</a>
-        <a href="/make-image/" class="btn btn-xs btn-secondary" target="_blank">이미지 생성</a>
-        <a href="https://admin.jig-project.xyz" class="btn btn-xs btn-cyan" target="_blank">Virtual AI 어드민 ↗</a>
+        <a href="/make-image/" class="btn btn-xs btn-secondary" target="_blank">이미지(공개)</a>
+        <a href="/admin/make-image/" class="btn btn-xs btn-cyan" target="_blank">🎨 이미지(관리자·삭제) ↗</a>
         <button type="button" class="btn btn-xs btn-secondary" id="btn-admin-theme" title="라이트/다크 전환">☾ 다크</button>
         <button type="button" class="btn btn-xs btn-danger" id="btn-logout">로그아웃</button>
       </div>
@@ -72,10 +76,11 @@
       <section class="tab-panel active" id="tab-services">
         <div class="panel master-bar">
           <div class="master-left">
-            <h2>전체 14개 서비스 통합 제어 <span class="dot-badge on" id="total-svc-badge">K8s 4 + Docker 10</span></h2>
+            <h2><span id="total-svc-title">전체 18개 서비스 통합 제어</span> <span class="dot-badge on" id="total-svc-badge">K8s 4 + Docker 14</span></h2>
             <span class="muted small" id="last-updated">상태 조회 중...</span>
           </div>
           <div class="master-actions">
+            <button type="button" class="btn btn-primary" id="btn-goto-atp">📈 AI 자동매매(ATP) 제어</button>
             <button type="button" class="btn btn-cyan" id="btn-goto-k8s-lab">☸️ K8s 제어 · 학습실 열기</button>
             <button type="button" class="btn btn-green" id="btn-all-start">▶ 하이브리드 Docker 켜기</button>
             <button type="button" class="btn btn-danger" id="btn-all-stop">■ 하이브리드 Docker 끄기</button>
@@ -106,6 +111,36 @@
 
         <div id="k8s-section"></div>
         <div class="groups-stack" id="groups-stack"></div>
+      </section>
+
+      <!-- TAB 1-A: Anonymous Visitor Analytics -->
+      <section class="tab-panel" id="tab-visitors">
+        <div id="visitors-root">
+          <div class="panel"><span class="muted">방문자 익명 통계를 불러오는 중...</span></div>
+        </div>
+      </section>
+
+      <!-- TAB 1-B: AI Trading Platform (ATP) Authenticated Admin Control -->
+      <section class="tab-panel" id="tab-atp-trading">
+        <div class="panel master-bar" style="margin-bottom: 12px;">
+          <div class="master-left">
+            <h2>📈 AI 자동매매 플랫폼 (ATP) 관리자 제어 <span class="dot-badge on">관리자 인증됨 · 전체 조작 가능</span></h2>
+            <span class="muted small">외부 공개 페이지(<code>https://jig-project.xyz/ATP/</code>)는 조회 전용(조작 차단)이며, 이 관리자 탭 및 <code>/admin/atp/</code>에서만 매매·정책·학습·계좌 조작이 허용됩니다.</span>
+          </div>
+          <div class="master-actions">
+            <a href="/admin/atp/" target="_blank" class="btn btn-primary">↗ 전체 화면 관리자 모드 열기</a>
+            <a href="/ATP/" target="_blank" class="btn btn-secondary">👁 공개 조회 페이지 확인</a>
+            <button type="button" class="btn btn-secondary" id="btn-atp-reload">🔄 제어 화면 새로고침</button>
+          </div>
+        </div>
+        <div class="panel" style="padding: 0; overflow: hidden;">
+          <iframe
+            id="atp-admin-frame"
+            data-src="/admin/atp/"
+            title="ATP 관리자 제어 콘솔"
+            style="width: 100%; height: calc(100vh - 210px); min-height: 760px; border: 0; display: block; background: var(--bg);"
+          ></iframe>
+        </div>
       </section>
 
       <!-- TAB 2: Kubernetes Control & Beginner Learning Lab -->
@@ -411,19 +446,43 @@
 
       <!-- TAB 4: Security -->
       <section class="tab-panel" id="tab-security">
-        <div class="panel" style="max-width: 520px;">
-          <div class="panel-head">
-            <h2>통합 관리자 비밀번호 변경</h2>
+        <div class="summary-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>통합 관리자 비밀번호 변경 (scrypt 해시 저장)</h2>
+            </div>
+            <p class="muted small" style="margin-top:0;">호스트 Docker·K8s 제어 권한 보호를 위해 <strong>12자 이상 + 영문·숫자·특수문자 조합</strong>이 필수이며, 변경 시 모든 기기의 기존 세션이 즉시 만료됩니다.</p>
+            <div class="form-group">
+              <label for="sec-cur">현재 비밀번호</label>
+              <input id="sec-cur" type="password" autocomplete="current-password" />
+            </div>
+            <div class="form-group">
+              <label for="sec-new">새 비밀번호 (12자 이상 · 영문/숫자/특수문자 포함)</label>
+              <input id="sec-new" type="password" autocomplete="new-password" placeholder="예: J!gAdmin#2026Secure" />
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" id="btn-change-pw">비밀번호 변경</button>
+              <button type="button" class="btn btn-danger" id="btn-revoke-sessions">🔒 전체 기기 강제 로그아웃</button>
+            </div>
           </div>
-          <div class="form-group">
-            <label for="sec-cur">현재 비밀번호</label>
-            <input id="sec-cur" type="password" />
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>🛡️ 2차 인증 · 보안 방어 현황</h2>
+              <span class="dot-badge warn" id="cf-access-badge">Cloudflare Access 확인 중...</span>
+            </div>
+            <div class="runtime-info" id="sec-status-list">
+              <div>✅ <strong>로그인 브루트포스 잠금:</strong> 15분 내 5회 실패 시 15분 자동 잠금 (429)</div>
+              <div>✅ <strong>비밀번호 해시 저장:</strong> <code>scrypt</code> + 16B 랜덤 솔트 (평문 미저장)</div>
+              <div>✅ <strong>세션 쿠키 보안:</strong> <code>HttpOnly; Secure; SameSite=Lax</code> + CSRF Origin 검증</div>
+              <div>✅ <strong>미사용 외부 주소 차단:</strong> <code>admin.jig-project.xyz</code> 터널 매핑 및 컨테이너 제거</div>
+              <div>✅ <strong>공개 서비스 쓰기 보호:</strong> <code>/ATP/</code> 읽기전용 · <code>/make-image/</code> 외부 삭제 차단(<code>/admin/make-image/</code> 관리자 삭제) · <code>/gis-monitor/</code> 기본 데이터 삭제 불가</div>
+            </div>
+            <div class="va-privacy-banner" style="margin-bottom:0;">
+              <strong>Cloudflare Zero Trust 이메일 OTP (권장 2차 잠금):</strong><br />
+              <code>dash.cloudflare.com</code> → <strong>Zero Trust → Access → Applications → Add application (Self-hosted)</strong>에서 도메인 <code>jig-project.xyz</code>, 경로 <code>admin</code>에 본인 이메일만 <strong>Allow</strong> 정책으로 추가하면, 이메일 OTP 인증 없이는 <code>/admin</code> 로그인 화면조차 외부에서 열 수 없습니다. (50명까지 무료)
+            </div>
           </div>
-          <div class="form-group">
-            <label for="sec-new">새 비밀번호 (4자 이상)</label>
-            <input id="sec-new" type="password" />
-          </div>
-          <button type="button" class="btn btn-primary" id="btn-change-pw">비밀번호 변경</button>
         </div>
       </section>
     </main>
@@ -452,7 +511,7 @@
   </div>
 
   <div class="toast-box" id="toast-box"></div>
-  <script src="/admin/k8sLab.js?v=2"></script>
-  <script src="/admin/app.js?v=7"></script>
+  <script src="/admin/k8sLab.js?v=3"></script>
+  <script src="/admin/app.js?v=14"></script>
 </body>
 </html>

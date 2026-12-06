@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -420,6 +421,46 @@ export function saveProfile(nextProfile) {
   return merged;
 }
 
+function hashAdminPassword(plain) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(plain), salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function safeEqualStr(a, b) {
+  const ba = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+}
+
+export function verifyAdminPassword(supplied) {
+  ensureDataDir();
+  const input = String(supplied || '');
+  if (fs.existsSync(AUTH_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(AUTH_FILE, 'utf8'));
+      if (typeof parsed?.passwordHash === 'string' && parsed.passwordHash.startsWith('scrypt$')) {
+        const [, salt, storedHex] = parsed.passwordHash.split('$');
+        if (!salt || !storedHex) return false;
+        const derivedHex = crypto.scryptSync(input, salt, 64).toString('hex');
+        return safeEqualStr(derivedHex, storedHex);
+      }
+      if (parsed?.password) {
+        const ok = safeEqualStr(input, String(parsed.password));
+        if (ok) {
+          // Transparently upgrade legacy plaintext password to salted scrypt hash
+          saveAdminPassword(input);
+        }
+        return ok;
+      }
+    } catch {
+      // fallback to env
+    }
+  }
+  const envPw = process.env.ADMIN_PASSWORD || 'change-me-admin-password';
+  return safeEqualStr(input, envPw);
+}
+
 export function loadAdminPassword() {
   ensureDataDir();
   if (fs.existsSync(AUTH_FILE)) {
@@ -435,5 +476,9 @@ export function loadAdminPassword() {
 
 export function saveAdminPassword(newPassword) {
   ensureDataDir();
-  fs.writeFileSync(AUTH_FILE, JSON.stringify({ password: String(newPassword), updatedAt: new Date().toISOString() }, null, 2), 'utf8');
+  fs.writeFileSync(
+    AUTH_FILE,
+    JSON.stringify({ passwordHash: hashAdminPassword(newPassword), updatedAt: new Date().toISOString() }, null, 2),
+    'utf8',
+  );
 }

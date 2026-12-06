@@ -3,8 +3,14 @@
 .env.*
 !.env.example
 
-# Personal profile data, uploaded photos/certificates, auth files
+# Personal profile data, uploaded photos/certificates, auth files, visitor stats
 data/
+
+# Local multi-agent handoff docs (contains local host paths & internal ops topology)
+PROJECT_HANDOFF.md
+secrets/
+*.pem
+*.key
 
 # Dependencies & Logs
 node_modules/

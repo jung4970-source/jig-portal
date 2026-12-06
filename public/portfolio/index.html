@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
   <title>정인국 — 백엔드 개발자 이력서 · 포트폴리오</title>
   <script>
     (function () {
@@ -17,7 +18,7 @@
     })();
   </script>
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link rel="stylesheet" href="/portal/styles.css?v=8" />
+  <link rel="stylesheet" href="/portal/styles.css?v=10" />
 </head>
 <body>
   <!-- Mobile Top Bar -->
@@ -58,6 +59,31 @@
           <span class="sb-live-pill">클릭하여 체험</span>
         </div>
         <nav class="live-nav" id="sb-live-services" aria-label="실시간 운영 서비스"></nav>
+      </div>
+
+      <div class="sb-block sb-visitors-block">
+        <div class="sb-block-head">
+          <span class="sb-label">VISITOR STATS</span>
+          <span class="vs-live-tag"><span class="vs-pulse"></span>실시간</span>
+        </div>
+        <div class="visitor-grid" id="visitor-stats-grid" aria-label="방문자 통계">
+          <div class="vs-card vs-online">
+            <span class="vs-k">현재 접속</span>
+            <strong class="vs-v" id="vs-online">-</strong>
+          </div>
+          <div class="vs-card">
+            <span class="vs-k">오늘 방문</span>
+            <strong class="vs-v" id="vs-today">-</strong>
+          </div>
+          <div class="vs-card" id="vs-week-card" title="매주 월요일 00:00 ~ 일요일 23:59 (KST)">
+            <span class="vs-k">이번 주 <small id="vs-week-range">(월~일)</small></span>
+            <strong class="vs-v" id="vs-week">-</strong>
+          </div>
+          <div class="vs-card">
+            <span class="vs-k">전체 누적</span>
+            <strong class="vs-v" id="vs-total">-</strong>
+          </div>
+        </div>
       </div>
 
       <div class="sb-block sb-footer-block">
@@ -224,10 +250,18 @@
         <div class="docs-list" id="docs-grid"></div>
       </section>
 
+      <div class="mobile-visitor-strip no-print" id="mobile-visitor-strip" aria-label="방문자 통계">
+        <span class="mvs-item"><span class="vs-pulse"></span>현재 <strong id="mvs-online">-</strong></span>
+        <span class="mvs-item">오늘 <strong id="mvs-today">-</strong></span>
+        <span class="mvs-item">이번 주(월~일) <strong id="mvs-week">-</strong></span>
+        <span class="mvs-item">전체 <strong id="mvs-total">-</strong></span>
+      </div>
+
       <footer class="resume-footer">
         <span id="footer-copy">© 2026 정인국</span>
         <div class="footer-links no-print">
           <a href="/k8s-monitor/" target="_blank" rel="noopener">K8s 실시간 관제</a>
+          <a href="/ATP/" target="_blank" rel="noopener">AI 자동매매</a>
           <a href="/gis-monitor/" target="_blank" rel="noopener">GIS 관제</a>
           <a href="/virtual-ai" target="_blank" rel="noopener">Virtual AI</a>
           <a href="/make-image/" target="_blank" rel="noopener">이미지 스튜디오</a>
@@ -277,6 +311,6 @@
   </div>
 
   <div class="toast hidden no-print" id="toast"></div>
-  <script src="/portal/app.js?v=10"></script>
+  <script src="/portal/app.js?v=15"></script>
 </body>
 </html>

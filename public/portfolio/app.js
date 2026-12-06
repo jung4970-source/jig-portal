@@ -15,6 +15,13 @@ function esc(str = '') {
     .replace(/"/g, '&quot;');
 }
 
+function safeUrl(raw = '') {
+  const s = String(raw || '').trim();
+  if (!s) return '#';
+  if (s.startsWith('/') || /^https?:\/\//i.test(s)) return s;
+  return '#';
+}
+
 function showToast(msg) {
   const el = $('#toast');
   if (!el) return;
@@ -64,7 +71,26 @@ function initTheme() {
 }
 
 /* ==================== PRINT / PDF ==================== */
+function trackEvent(category, action, detail = '') {
+  if (isAutomatedBrowser()) return;
+  try {
+    fetch('/portal/api/visitors/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        category,
+        action,
+        path: '/',
+        detail: String(detail || '').slice(0, 120),
+        wd: Boolean(navigator.webdriver),
+      }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {}
+}
+
 function triggerResumeExport(mode) {
+  trackEvent('download', mode === 'pdf' ? '이력서 PDF 저장' : '이력서 인쇄', '');
   const prevTheme = getTheme();
   const prevTitle = document.title;
   const safeName = (currentProfile?.name || 'JIG').replace(/[\\/:*?"<>|]/g, '').trim() || 'JIG';
@@ -88,6 +114,8 @@ function triggerResumeExport(mode) {
 
 function copyText(text) {
   if (!text) return;
+  const kind = text.includes('@') ? '이메일' : '연락처';
+  trackEvent('click', '연락처 복사', kind);
   navigator.clipboard?.writeText(text).then(() => showToast(`복사됨: ${text}`)).catch(() => showToast(text));
 }
 
@@ -100,6 +128,8 @@ function renderLeftSidebar(p, live) {
   const services = Array.isArray(p.liveServices) ? p.liveServices : [];
   const TONE_MAP = {
     'k8s-monitor': 'k8s',
+    'ai-trading': 'gis',
+    'atp-trading': 'gis',
     'gis-monitor': 'gis',
     'virtual-ai': 'ai',
     'make-image': 'img',
@@ -111,7 +141,7 @@ function renderLeftSidebar(p, live) {
       const online = svc.statusKey === 'alwaysOn' ? true : Boolean(live[svc.statusKey]);
       const tone = TONE_MAP[svc.id] || 'k8s';
       return `
-      <a class="live-nav-item tone-${tone}" href="${esc(svc.url)}" target="_blank" rel="noopener">
+      <a class="live-nav-item tone-${tone}" href="${esc(safeUrl(svc.url))}" target="_blank" rel="noopener">
         <span class="live-nav-icon">${esc(svc.badge || 'APP')}</span>
         <div class="live-nav-body">
           <div class="live-nav-top">
@@ -134,16 +164,22 @@ function renderLeftSidebar(p, live) {
     links.push(`<button type="button" class="sb-link" data-copy="${esc(p.phone)}"><span class="sb-link-val">${esc(p.phone)}</span><span class="sb-link-hint">복사</span></button>`);
   }
   if (p.github) {
-    links.push(`<a class="sb-link" href="${esc(p.github)}" target="_blank" rel="noopener"><span class="sb-link-val">GitHub</span><span class="sb-link-hint">↗</span></a>`);
+    links.push(`<a class="sb-link" href="${esc(safeUrl(p.github))}" target="_blank" rel="noopener"><span class="sb-link-val">GitHub</span><span class="sb-link-hint">↗</span></a>`);
   }
   if (p.blog) {
-    links.push(`<a class="sb-link" href="${esc(p.blog)}" target="_blank" rel="noopener"><span class="sb-link-val">기술 블로그</span><span class="sb-link-hint">↗</span></a>`);
+    links.push(`<a class="sb-link" href="${esc(safeUrl(p.blog))}" target="_blank" rel="noopener"><span class="sb-link-val">기술 블로그</span><span class="sb-link-hint">↗</span></a>`);
   }
   if (p.linkedin) {
-    links.push(`<a class="sb-link" href="${esc(p.linkedin)}" target="_blank" rel="noopener"><span class="sb-link-val">LinkedIn</span><span class="sb-link-hint">↗</span></a>`);
+    links.push(`<a class="sb-link" href="${esc(safeUrl(p.linkedin))}" target="_blank" rel="noopener"><span class="sb-link-val">LinkedIn</span><span class="sb-link-hint">↗</span></a>`);
   }
   $('#sb-links').innerHTML = links.join('');
   $('#sb-links').querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyText(b.dataset.copy)));
+  $('#sb-links').querySelectorAll('a.sb-link').forEach((a) => {
+    a.addEventListener('click', () => trackEvent('click', '외부 링크 클릭', a.querySelector('.sb-link-val')?.textContent || a.href));
+  });
+  $('#sb-live-services').querySelectorAll('a.live-nav-item').forEach((a) => {
+    a.addEventListener('click', () => trackEvent('service', '라이브 서비스 이동', a.querySelector('.live-nav-title')?.textContent || a.getAttribute('href')));
+  });
 }
 
 /* ==================== 1. PROFILE HEADER ==================== */
@@ -178,7 +214,7 @@ function renderIntro(p) {
   if (p.email) contacts.push(`<button type="button" class="contact-btn" data-copy="${esc(p.email)}">${esc(p.email)}</button>`);
   if (p.phone) contacts.push(`<button type="button" class="contact-btn" data-copy="${esc(p.phone)}">${esc(p.phone)}</button>`);
   if (p.address || p.location) contacts.push(`<span>${esc(p.address || p.location)}</span>`);
-  if (p.github) contacts.push(`<a class="contact-btn" href="${esc(p.github)}" target="_blank" rel="noopener">GitHub ↗</a>`);
+  if (p.github) contacts.push(`<a class="contact-btn" href="${esc(safeUrl(p.github))}" target="_blank" rel="noopener">GitHub ↗</a>`);
 
   $('#intro-contacts').innerHTML = contacts.join('<span class="contact-sep">·</span>');
   $('#intro-contacts').querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyText(b.dataset.copy)));
@@ -270,6 +306,8 @@ function renderProjectRow(pr, liveStatus) {
   if (isLive) {
     const keyMap = {
       'k8s-infra': 'k8sCluster',
+      'ai-trading': 'atpTrading',
+      'atp-trading': 'atpTrading',
       'gis-monitor': 'gisMonitor',
       'virtual-ai': 'virtualAi',
       'make-image': 'imageStudio',
@@ -288,7 +326,7 @@ function renderProjectRow(pr, liveStatus) {
       ${statusHtml}
       ${
         pr.url
-          ? `<a class="entry-cta no-print" href="${esc(pr.url)}" target="_blank" rel="noopener">${esc(pr.ctaLabel || '서비스 열기')} ↗</a>`
+          ? `<a class="entry-cta no-print" href="${esc(safeUrl(pr.url))}" target="_blank" rel="noopener">${esc(pr.ctaLabel || '서비스 열기')} ↗</a>`
           : ''
       }
     </div>
@@ -315,6 +353,12 @@ function renderProjects(p, liveStatus) {
 
   $('#live-projects-list').innerHTML = liveProjs.map((pr) => renderProjectRow(pr, liveStatus)).join('');
   $('#work-projects-list').innerHTML = workProjs.map((pr) => renderProjectRow(pr, liveStatus)).join('');
+  $$('#sec-projects .entry-cta').forEach((a) => {
+    a.addEventListener('click', () => {
+      const title = a.closest('.entry-row')?.querySelector('.entry-title')?.textContent || a.getAttribute('href');
+      trackEvent('service', '프로젝트 서비스 열기', title);
+    });
+  });
   applyProjectFilter(activeProjectFilter);
 }
 
@@ -475,7 +519,22 @@ function initScrollSpy() {
   const links = $$('.toc-link');
   const sections = links.map((a) => document.getElementById(a.dataset.target)).filter(Boolean);
   if (!sections.length) return;
-  const setActive = (id) => links.forEach((a) => a.classList.toggle('active', a.dataset.target === id));
+  const seenSections = new Set(['sec-intro']);
+  const SECTION_NAMES = {
+    'sec-experience': '경력',
+    'sec-skills': '기술 스택',
+    'sec-education': '학력 · 자격 · 활동',
+    'sec-cover-letter': '자기소개서',
+    'sec-projects': '주요 프로젝트',
+    'sec-documents': '증명서 · 파일',
+  };
+  const setActive = (id) => {
+    links.forEach((a) => a.classList.toggle('active', a.dataset.target === id));
+    if (!seenSections.has(id) && SECTION_NAMES[id]) {
+      seenSections.add(id);
+      trackEvent('section', '이력서 섹션 열람', SECTION_NAMES[id]);
+    }
+  };
 
   let ticking = false;
   const onScroll = () => {
@@ -499,29 +558,105 @@ function initScrollSpy() {
   onScroll();
 }
 
+/* ==================== VISITOR STATS (ANONYMOUS) ==================== */
+function renderVisitorStats(v) {
+  if (!v) return;
+  const fmt = (n) => Number(n || 0).toLocaleString('ko-KR');
+  if ($('#vs-online')) $('#vs-online').textContent = `${fmt(v.onlineNow)}명`;
+  if ($('#vs-today')) $('#vs-today').textContent = `${fmt(v.todayVisitors)}명`;
+  if ($('#vs-week')) $('#vs-week').textContent = `${fmt(v.weekVisitors)}명`;
+  if ($('#vs-total')) $('#vs-total').textContent = `${fmt(v.totalVisitors)}명`;
+  if ($('#vs-week-card') && v.weekRangeKst) {
+    $('#vs-week-card').title = `이번 주 기준: ${v.weekRangeKst} (월 00:00 ~ 일 23:59 KST)`;
+  }
+  if ($('#mvs-online')) $('#mvs-online').textContent = `${fmt(v.onlineNow)}명`;
+  if ($('#mvs-today')) $('#mvs-today').textContent = `${fmt(v.todayVisitors)}명`;
+  if ($('#mvs-week')) $('#mvs-week').textContent = `${fmt(v.weekVisitors)}명`;
+  if ($('#mvs-total')) $('#mvs-total').textContent = `${fmt(v.totalVisitors)}명`;
+}
+
+function isAutomatedBrowser() {
+  try {
+    if (navigator.webdriver) return true;
+    if (Array.isArray(navigator.languages) && navigator.languages.length === 0) return true;
+    if (/HeadlessChrome|PhantomJS|Playwright|Puppeteer/i.test(navigator.userAgent || '')) return true;
+  } catch {}
+  return false;
+}
+
+async function pingVisitor(heartbeat = false) {
+  if (isAutomatedBrowser()) return;
+  try {
+    const res = await fetch('/portal/api/visitors/ping', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: '/', heartbeat, wd: Boolean(navigator.webdriver) }),
+      cache: 'no-store',
+    });
+    const data = await res.json();
+    if (data?.ok) renderVisitorStats(data);
+  } catch {
+    // non-fatal
+  }
+}
+
+function initVisitorTracker() {
+  pingVisitor(false);
+  setInterval(() => {
+    if (document.visibilityState !== 'hidden') pingVisitor(true);
+  }, 45000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') pingVisitor(true);
+  });
+}
+
 /* ==================== BOOT ==================== */
 function bindUI() {
   const sidebar = $('#sidebar');
   const overlay = $('#sidebar-overlay');
-  const openMenu = () => { sidebar.classList.add('open'); overlay.classList.remove('hidden'); };
-  const closeMenu = () => { sidebar.classList.remove('open'); overlay.classList.add('hidden'); };
+  const openMenu = () => {
+    sidebar.classList.add('open');
+    overlay.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  };
+  const closeMenu = () => {
+    sidebar.classList.remove('open');
+    overlay.classList.add('hidden');
+    document.body.style.overflow = '';
+  };
 
   $('#btn-menu-open')?.addEventListener('click', openMenu);
   $('#btn-menu-close')?.addEventListener('click', closeMenu);
   overlay?.addEventListener('click', closeMenu);
+  sidebar?.addEventListener('click', (e) => {
+    if (e.target.closest('a')) closeMenu();
+  });
 
   $$('.btn-print-trigger').forEach((b) => b.addEventListener('click', () => triggerResumeExport('print')));
   $$('.btn-pdf-trigger').forEach((b) => b.addEventListener('click', () => triggerResumeExport('pdf')));
 
-  $$('#project-filter-tabs .seg-tab').forEach((b) => b.addEventListener('click', () => applyProjectFilter(b.dataset.filter)));
-  $$('#cl-tabs .seg-tab').forEach((b) => b.addEventListener('click', () => applyClTab(b.dataset.cl)));
+  $$('#project-filter-tabs .seg-tab').forEach((b) =>
+    b.addEventListener('click', () => {
+      applyProjectFilter(b.dataset.filter);
+      trackEvent('click', '프로젝트 필터 전환', b.textContent.trim());
+    }),
+  );
+  $$('#cl-tabs .seg-tab').forEach((b) =>
+    b.addEventListener('click', () => {
+      applyClTab(b.dataset.cl);
+      trackEvent('click', '자기소개서 탭 전환', b.textContent.trim());
+    }),
+  );
 
   $('#preview-close-btn')?.addEventListener('click', () => $('#doc-preview-modal').classList.add('hidden'));
   $('#doc-preview-modal')?.addEventListener('click', (e) => {
     if (e.target.id === 'doc-preview-modal') $('#doc-preview-modal').classList.add('hidden');
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') $('#doc-preview-modal').classList.add('hidden');
+    if (e.key === 'Escape') {
+      $('#doc-preview-modal').classList.add('hidden');
+      closeMenu();
+    }
   });
 }
 
@@ -537,6 +672,7 @@ async function boot() {
     currentLiveStatus = data.liveStatus || {};
 
     renderLeftSidebar(currentProfile, currentLiveStatus);
+    if (data.visitors) renderVisitorStats(data.visitors);
     renderIntro(currentProfile);
     renderSkills(currentProfile);
     renderExperiences(currentProfile);
@@ -545,6 +681,7 @@ async function boot() {
     renderCoverLetter(currentProfile);
     renderDocuments(currentProfile);
     $('#footer-copy').textContent = `© ${new Date().getFullYear()} ${currentProfile.name || '정인국'}`;
+    initVisitorTracker();
   } catch (err) {
     console.error(err);
     showToast('이력서 데이터를 불러오지 못했습니다.');

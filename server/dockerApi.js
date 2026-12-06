@@ -4,6 +4,18 @@ const DOCKER_SOCKET = process.env.DOCKER_SOCKET || '/var/run/docker.sock';
 
 export const MANAGED_GROUPS = [
   {
+    id: 'ai-trading',
+    name: 'AI 자동매매 플랫폼 ATP (호스트 Docker 4개 컨테이너)',
+    description: '업비트 암호화폐 · 국내 주식(KIS) 멀티마켓 자율 학습형 AI 자동매매 · TimescaleDB · Redis · 과거 데이터 시장 재현',
+    url: '/ATP/',
+    containers: [
+      { name: 'atp-db', role: 'TimescaleDB (PostgreSQL 16)', port: '5432' },
+      { name: 'atp-redis', role: 'Redis 7 캐시·Rate Limit', port: '6379' },
+      { name: 'atp-backend', role: 'FastAPI AI·ML/RL 트레이딩 백엔드', port: '18301' },
+      { name: 'atp-web', role: 'React/Nginx 웹 대시보드 (/ATP)', port: '18300' },
+    ],
+  },
+  {
     id: 'gpu-inference',
     name: 'GPU 추론 서버 (호스트 CUDA Docker)',
     description: 'RTX 4060 8GB VRAM CUDA 패스스루 전용 컨테이너 · K8s 이미지 스튜디오와 하이브리드 연동',
@@ -14,7 +26,7 @@ export const MANAGED_GROUPS = [
   },
   {
     id: 'virtual-ai',
-    name: 'Virtual AI 채팅 서비스 (호스트 Docker 9개 컨테이너)',
+    name: 'Virtual AI 채팅 서비스 (호스트 Docker 8개 컨테이너)',
     description: 'Live2D 아바타 · 실시간 STT/TTS 음성 · 장기기억 RAG 백엔드 · PostgreSQL(pgvector)',
     url: '/virtual-ai',
     containers: [
@@ -26,7 +38,6 @@ export const MANAGED_GROUPS = [
       { name: 'virtual-ai-tts-437', role: 'TTS 음성합성 API', port: '18082' },
       { name: 'virtual-ai-live2d-web', role: 'Live2D 아바타 뷰어', port: '15967' },
       { name: 'virtual-ai-web', role: 'Virtual AI 웹 프론트엔드', port: '18080' },
-      { name: 'virtual-ai-admin-integration-step417', role: 'Virtual AI 메모리 어드민 웹', port: '19084' },
     ],
   },
 ];

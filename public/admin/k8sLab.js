@@ -71,8 +71,14 @@
     {
       task: '선언형 설정(YAML) 일괄 반영',
       docker: 'docker compose up -d',
-      kubectl: 'kubectl apply -k C:\\Users\\Yuri\\.gemini\\antigravity\\scratch\\jig-k8s\\overlays\\docker-desktop',
+      kubectl: 'kubectl apply -k ./jig-k8s/overlays/docker-desktop',
       diff: 'Kustomize가 base + 환경별 overlay + Secret을 합쳐 변경된 부분만 안전하게 반영',
+    },
+    {
+      task: 'AI 자동매매(ATP) 하이브리드 스택 재빌드·기동',
+      docker: 'docker compose -f ./ai-trading/compose.yaml up -d --build',
+      kubectl: 'kubectl rollout restart deployment/jig-portal -n jig-prod',
+      diff: 'ATP 4개 컨테이너는 호스트 Docker에서 독립 실행되며 K8s jig-portal이 /ATP(조회전용)·/admin/atp(관리자)로 연동',
     },
     {
       task: '클러스터 이벤트 타임라인 확인',
@@ -109,13 +115,13 @@
       cloudflare: {
         title: '1. Cloudflare Tunnel (외부 HTTPS 입구)',
         dockerCompare: '기존과 동일합니다. 집 PC에 포트포워딩 없이 jig-project.xyz HTTPS 트래픽을 안전하게 로컬로 전달합니다.',
-        k8sRole: '이전에는 /make-image(:8787)와 나머지(:18090)를 Cloudflare 설정에서 수동 분기했지만, 이제는 모든 트래픽을 K8s NGINX Ingress 한 곳으로 넘깁니다.',
-        liveInfo: '도메인: https://jig-project.xyz → K8s NGINX Ingress Controller (LoadBalancer localhost:80/18090/8787)',
+        k8sRole: '이전에는 이미지 스튜디오와 포털을 Cloudflare 설정에서 수동 분기했지만, 이제는 모든 트래픽을 K8s NGINX Ingress 한 곳으로 넘깁니다.',
+        liveInfo: '도메인: https://jig-project.xyz → K8s NGINX Ingress Controller (L7 Path Routing)',
       },
       ingress: {
         title: `2. NGINX Ingress (선언형 L7 라우터 · 현재 ${ingCount}개)`,
         dockerCompare: 'Docker에서 Nginx 컨테이너를 따로 띄우고 nginx.conf를 직접 고치던 역할입니다.',
-        k8sRole: 'YAML(ingress.yaml)로 경로(/, /gis-monitor/, /make-image/)와 업로드 한도(60MB), 실시간 SSE 버퍼링 해제(proxy-buffering: off)를 선언하면 Ingress Controller가 자동으로 라우팅을 반영합니다.',
+        k8sRole: 'YAML(ingress.yaml)로 경로(/, /ATP, /gis-monitor/, /make-image/)와 업로드 한도(60MB), 실시간 SSE·WebSocket 버퍼링 해제(/gis-monitor/api/stream, /make-image/api/, /ATP/ws, /admin/atp/ws)를 선언하면 Ingress Controller가 자동으로 라우팅을 반영합니다.',
         liveInfo: (k8s?.ingresses || []).map((i) => `${i.name} (${i.paths.length}개 경로${i.bufferingOff ? ', SSE 버퍼링 OFF' : ''})`).join(' · ') || '-',
       },
       service: {
@@ -139,7 +145,7 @@
       storage: {
         title: `6. PVC 영속 스토리지(${pvcCount}개) & 하이브리드 호스트 Docker(${hostDockerRunning}개)`,
         dockerCompare: 'PVC는 docker volume, hostPath는 docker -v 호스트 폴더 마운트와 같습니다.',
-        k8sRole: 'PostGIS DB 데이터는 PVC(2Gi)에 영구 보관되어 Pod가 재시작돼도 유지됩니다. Windows K8s에서 직접 붙이기 까다로운 RTX 4060 CUDA GPU(sd-server)와 기존 Virtual AI 9개는 호스트 Docker에 두고 host.docker.internal로 연결하는 하이브리드 구조를 씁니다.',
+        k8sRole: 'PostGIS DB 데이터는 PVC(2Gi)에 영구 보관되어 Pod가 재시작돼도 유지됩니다. 호스트 Docker에는 AI 자동매매 플랫폼 ATP(4개 컨테이너 · TimescaleDB/Redis/FastAPI/React), CUDA GPU 추론 서버(sd-server), Virtual AI(8개 컨테이너)가 독립 실행되며 K8s와 내부 브릿지로 연결되는 하이브리드 구조를 사용합니다.',
         liveInfo: `PVC: ${(k8s?.pvcs || []).map((v) => `${v.name} (${v.capacity} ${v.phase})`).join(', ') || '-'} | 호스트 Docker: ${hostDockerRunning}개 실행 중`,
       },
     };

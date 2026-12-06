@@ -127,30 +127,29 @@ function renderKPI(data) {
   `;
 }
 
-/* ==================== OVERLAP-FREE INTERACTIVE SVG TOPOLOGY (1180 x 510) ==================== */
+/* ==================== OVERLAP-FREE INTERACTIVE SVG TOPOLOGY (1180 x 570) ==================== */
 function buildTopologyModel(data) {
   const wMap = new Map((data.workloads || []).map((w) => [w.name, w]));
   const portalW = wMap.get('jig-portal');
   const gisW = wMap.get('gis-monitor-app');
   const dbW = wMap.get('gis-monitor-db');
   const imgW = wMap.get('qwen-image-studio-web');
+  const atpGrp = (data.hybridGroups || []).find((g) => g.id === 'ai-trading');
   const gpuGrp = (data.hybridGroups || []).find((g) => g.id === 'gpu-inference');
   const vaiGrp = (data.hybridGroups || []).find((g) => g.id === 'virtual-ai');
   const pvc0 = (data.pvcs || [])[0];
   const c = data.cluster || {};
 
-  // Symmetrical 3-row coordinates with generous spacing:
-  // Zone header sits at y=36 (divider y=52).
-  // Row 1: y=134 (pill top y=84, label bottom y=190)
-  // Row 2: y=274 (pill top y=224, label bottom y=330)
-  // Row 3: y=414 (pill top y=364, label bottom y=470)
+  // Overlap-free coordinates (Zone header y=36, divider y=50, bottom y=556):
+  // K8s 3 rows: y = 148, 296, 444
+  // Hybrid 4 rows: y = 114, 240, 366, 492 (126px spacing > 106px node height)
   return {
     nodes: [
       {
         id: 'cloudflare',
         zone: 'edge',
         x: 84,
-        y: 274,
+        y: 296,
         code: 'CF',
         label: 'Cloudflare',
         sub: 'Edge Tunnel',
@@ -169,25 +168,25 @@ function buildTopologyModel(data) {
         id: 'ingress',
         zone: 'k8s',
         x: 272,
-        y: 274,
+        y: 296,
         code: 'NGX',
         label: 'NGINX Ingress',
         sub: 'L7 Ingress (2규칙)',
-        pill: 'SSE OFF · 60MB',
+        pill: 'SSE/WS · 60MB',
         pillTone: 'info',
         color: '#2563eb',
         online: (data.ingresses || []).length > 0,
         detail: {
           kind: 'Ingress Controller',
           title: 'jig-main-ingress + jig-sse-ingress',
-          meta: '일반 HTTP(Max Body 60MB)와 실시간 SSE(/gis-monitor/api/stream, /make-image/api/ · proxy-buffering: off · 3600s) 분리 라우팅',
+          meta: '일반 HTTP(/, /ATP, /gis-monitor, /make-image)와 실시간 SSE·WebSocket(/gis-monitor/api/stream, /make-image/api/, /ATP/ws · proxy-buffering: off · 3600s) 분리 라우팅',
         },
       },
       {
         id: 'jig-portal',
         zone: 'k8s',
         x: 525,
-        y: 134,
+        y: 148,
         code: 'WEB',
         label: 'jig-portal',
         sub: 'Portal · Gateway',
@@ -198,8 +197,8 @@ function buildTopologyModel(data) {
         workload: portalW,
         detail: {
           kind: 'Deployment',
-          title: 'jig-portal (ClusterIP :18090)',
-          meta: `${portalW?.rollingDetail || 'RollingUpdate'} · Req/Lim CPU ${portalW?.resources?.reqCpu}~${portalW?.resources?.limCpu}, RAM ${portalW?.resources?.reqMem}~${portalW?.resources?.limMem} · In-Cluster RBAC`,
+          title: 'jig-portal (ClusterIP)',
+          meta: `${portalW?.rollingDetail || 'RollingUpdate'} · Req/Lim CPU ${portalW?.resources?.reqCpu}~${portalW?.resources?.limCpu}, RAM ${portalW?.resources?.reqMem}~${portalW?.resources?.limMem} · In-Cluster RBAC · /ATP 읽기전용 & 인증 게이트웨이`,
           url: '/',
         },
       },
@@ -207,7 +206,7 @@ function buildTopologyModel(data) {
         id: 'gis-monitor-app',
         zone: 'k8s',
         x: 525,
-        y: 274,
+        y: 296,
         code: 'GIS',
         label: 'gis-monitor-app',
         sub: 'Spring Boot · SSE',
@@ -218,7 +217,7 @@ function buildTopologyModel(data) {
         workload: gisW,
         detail: {
           kind: 'Deployment',
-          title: 'gis-monitor-app (ClusterIP :18095)',
+          title: 'gis-monitor-app (ClusterIP)',
           meta: `${gisW?.rollingDetail || 'RollingUpdate'} · Startup/Readiness/Liveness 3단 Probe · PostGIS 공간 쿼리 · VWorld 타일 프록시`,
           url: '/gis-monitor/',
         },
@@ -227,7 +226,7 @@ function buildTopologyModel(data) {
         id: 'qwen-image-studio-web',
         zone: 'k8s',
         x: 525,
-        y: 414,
+        y: 444,
         code: 'IMG',
         label: 'qwen-image-web',
         sub: 'Image Studio · SSE',
@@ -238,7 +237,7 @@ function buildTopologyModel(data) {
         workload: imgW,
         detail: {
           kind: 'Deployment',
-          title: 'qwen-image-studio-web (ClusterIP :8787)',
+          title: 'qwen-image-studio-web (ClusterIP)',
           meta: `${imgW?.rollingDetail || 'RollingUpdate'} · RAM ${imgW?.resources?.reqMem}~${imgW?.resources?.limMem} · 호스트 CUDA GPU & Ollama 브릿지 연동`,
           url: '/make-image/',
         },
@@ -246,8 +245,8 @@ function buildTopologyModel(data) {
       {
         id: 'gis-monitor-db',
         zone: 'k8s',
-        x: 760,
-        y: 274,
+        x: 755,
+        y: 296,
         code: 'DB',
         label: 'gis-monitor-db-0',
         sub: 'PostGIS 15 StatefulSet',
@@ -258,26 +257,45 @@ function buildTopologyModel(data) {
         workload: dbW,
         detail: {
           kind: 'StatefulSet + PVC',
-          title: 'gis-monitor-db (Headless :5432)',
+          title: 'gis-monitor-db (Headless Service)',
           meta: `PostgreSQL 15 / PostGIS 3.4 · 영속 PVC ${pvc0?.name || 'pgdata-gis-monitor-db-0'} (${pvc0?.capacity || '2Gi'} ${pvc0?.phase || 'Bound'}) · pg_isready Probe`,
+        },
+      },
+      {
+        id: 'ai-trading',
+        zone: 'hybrid',
+        x: 1025,
+        y: 114,
+        code: 'ATP',
+        label: 'AI Trading (4)',
+        sub: 'Upbit · KIS · ML/RL',
+        pill: atpGrp ? `${atpGrp.runningCount}/${atpGrp.totalCount} Running` : 'OFF',
+        pillTone: atpGrp?.allRunning ? 'ok' : 'warn',
+        color: '#0284c7',
+        online: Boolean(atpGrp?.allRunning),
+        detail: {
+          kind: 'Hybrid Docker (4)',
+          title: 'AI 자동매매 플랫폼 ATP (4개 컨테이너 · Host Bridge)',
+          meta: 'TimescaleDB(PG16) · Redis 7 · FastAPI ML/RL · React(/ATP/ 공개 조회전용 · 관리자 인증 분리) · 실거래 기본 비활성 안전잠금',
+          url: '/ATP/',
         },
       },
       {
         id: 'virtual-ai',
         zone: 'hybrid',
         x: 1025,
-        y: 134,
-        code: 'AI9',
-        label: 'Virtual AI (9)',
+        y: 240,
+        code: 'AI8',
+        label: 'Virtual AI (8)',
         sub: 'STT · TTS · Live2D · RAG',
         pill: vaiGrp ? `${vaiGrp.runningCount}/${vaiGrp.totalCount} Running` : 'OFF',
         pillTone: vaiGrp?.allRunning ? 'ok' : 'warn',
         color: '#7c3aed',
         online: Boolean(vaiGrp?.allRunning),
         detail: {
-          kind: 'Hybrid Docker (9)',
-          title: 'Virtual AI 호스트 마이크로서비스 (9개 컨테이너)',
-          meta: 'host.docker.internal:18080 / :8000 / :15967 — pgvector 장기기억, STT/TTS 음성 파이프라인, Live2D 아바타',
+          kind: 'Hybrid Docker (8)',
+          title: 'Virtual AI 호스트 마이크로서비스 (8개 컨테이너)',
+          meta: 'Host Bridge — pgvector 장기기억, STT/TTS 음성 파이프라인, Live2D 아바타',
           url: '/virtual-ai',
         },
       },
@@ -285,7 +303,7 @@ function buildTopologyModel(data) {
         id: 'sd-server',
         zone: 'hybrid',
         x: 1025,
-        y: 274,
+        y: 366,
         code: 'GPU',
         label: 'GPU sd-server',
         sub: 'RTX 4060 CUDA',
@@ -295,7 +313,7 @@ function buildTopologyModel(data) {
         online: Boolean(gpuGrp?.allRunning),
         detail: {
           kind: 'Hybrid CUDA Docker',
-          title: 'qwen-image-sd-server (host.docker.internal:1234)',
+          title: 'qwen-image-sd-server (CUDA Bridge)',
           meta: 'RTX 4060 8GB VRAM CUDA 패스스루 전용 추론 서버 (GGUF Qwen-Image-2.1)',
         },
       },
@@ -303,7 +321,7 @@ function buildTopologyModel(data) {
         id: 'ollama',
         zone: 'hybrid',
         x: 1025,
-        y: 414,
+        y: 492,
         code: 'LLM',
         label: 'Host Ollama',
         sub: 'Local LLM Runtime',
@@ -313,20 +331,21 @@ function buildTopologyModel(data) {
         online: Boolean(c.ollamaOnline),
         detail: {
           kind: 'Host Runtime',
-          title: 'Host Ollama Server (host.docker.internal:11434)',
+          title: 'Host Ollama Server (Local Bridge)',
           meta: '로컬 LLM 추론 & 한글 프롬프트 컴파일러 · 추론 완료 시 VRAM 자동 해제(keep_alive: 0)',
         },
       },
     ],
     edges: [
-      { from: 'cloudflare', to: 'ingress', type: 'http', label: 'HTTPS 443', lx: 178, ly: 262 },
-      { from: 'ingress', to: 'jig-portal', type: 'http', label: '/ · /k8s-monitor', lx: 382, ly: 174 },
-      { from: 'ingress', to: 'gis-monitor-app', type: 'sse', label: '/gis-monitor · SSE', lx: 398, ly: 262 },
-      { from: 'ingress', to: 'qwen-image-studio-web', type: 'sse', label: '/make-image · SSE', lx: 382, ly: 374 },
-      { from: 'gis-monitor-app', to: 'gis-monitor-db', type: 'db', label: 'CoreDNS :5432', lx: 642, ly: 262 },
-      { from: 'jig-portal', to: 'virtual-ai', type: 'hybrid', label: 'host :18080', lx: 770, ly: 122 },
-      { from: 'qwen-image-studio-web', to: 'sd-server', type: 'hybrid', label: 'CUDA :1234', lx: 775, ly: 344 },
-      { from: 'qwen-image-studio-web', to: 'ollama', type: 'hybrid', label: 'Ollama :11434', lx: 775, ly: 428 },
+      { from: 'cloudflare', to: 'ingress', type: 'http', label: 'HTTPS TLS', lx: 178, ly: 284 },
+      { from: 'ingress', to: 'jig-portal', type: 'http', label: '/ · /ATP · /k8s', lx: 388, ly: 194 },
+      { from: 'ingress', to: 'gis-monitor-app', type: 'sse', label: '/gis-monitor · SSE', lx: 398, ly: 284 },
+      { from: 'ingress', to: 'qwen-image-studio-web', type: 'sse', label: '/make-image · SSE', lx: 388, ly: 404 },
+      { from: 'gis-monitor-app', to: 'gis-monitor-db', type: 'db', label: 'CoreDNS (PG)', lx: 642, ly: 284 },
+      { from: 'jig-portal', to: 'ai-trading', type: 'hybrid', label: '/ATP · Bridge', lx: 778, ly: 112 },
+      { from: 'jig-portal', to: 'virtual-ai', type: 'hybrid', label: 'Host Bridge', lx: 778, ly: 204 },
+      { from: 'qwen-image-studio-web', to: 'sd-server', type: 'hybrid', label: 'CUDA Bridge', lx: 778, ly: 396 },
+      { from: 'qwen-image-studio-web', to: 'ollama', type: 'hybrid', label: 'Ollama Bridge', lx: 778, ly: 484 },
     ],
   };
 }
@@ -362,15 +381,15 @@ function renderTopology(data) {
     err: { bg: isDark ? '#7f1d1d' : '#fee2e2', fg: isDark ? '#fca5a5' : '#dc2626' },
   };
 
-  // Zone Boxes with Dedicated Header Band (Zero overlap with Row 1 pills at y=84!)
+  // Zone Boxes with Dedicated Header Band (Zero overlap across 4 Hybrid rows!)
   const zonesSvg = `
-    <rect x="206" y="14" width="654" height="482" rx="16" fill="${zoneBgK8s}" stroke="${zoneStrokeK8s}" stroke-width="1.5" />
+    <rect x="206" y="14" width="654" height="542" rx="16" fill="${zoneBgK8s}" stroke="${zoneStrokeK8s}" stroke-width="1.5" />
     <line x1="206" y1="50" x2="860" y2="50" stroke="${zoneStrokeK8s}" stroke-width="1" opacity="0.7" />
     <text x="224" y="36" font-size="11.5" font-weight="800" fill="${isDark ? '#60a5fa' : '#2563eb'}">KUBERNETES CLUSTER · Namespace: jig-prod (Kustomize · RollingUpdate)</text>
 
-    <rect x="892" y="14" width="268" height="482" rx="16" fill="${zoneBgHyb}" stroke="${zoneStrokeHyb}" stroke-width="1.5" stroke-dasharray="6 4" />
+    <rect x="892" y="14" width="268" height="542" rx="16" fill="${zoneBgHyb}" stroke="${zoneStrokeHyb}" stroke-width="1.5" stroke-dasharray="6 4" />
     <line x1="892" y1="50" x2="1160" y2="50" stroke="${zoneStrokeHyb}" stroke-width="1" opacity="0.7" />
-    <text x="910" y="36" font-size="11.5" font-weight="800" fill="${isDark ? '#c4b5fd' : '#7c3aed'}">HYBRID HOST GPU · DOCKER</text>
+    <text x="910" y="36" font-size="11.5" font-weight="800" fill="${isDark ? '#c4b5fd' : '#7c3aed'}">HYBRID HOST GPU · AI · DOCKER</text>
   `;
 
   // Smooth Curved Edges with Clean Label Pill Backdrops (Zero line-on-text overlap!)
@@ -432,6 +451,7 @@ function renderTopology(data) {
     g.addEventListener('click', () => {
       selectedNodeId = g.dataset.nodeId;
       renderTopology(latestData);
+      trackK8sEvent('service', 'K8s 토폴로지 노드 조회', selectedNodeId);
     });
   });
 
@@ -552,27 +572,33 @@ function renderBottomTable(data) {
         </tbody>
       </table>`;
   } else {
+    const groupMeta = {
+      'ai-trading': { label: 'AI 자동매매 (ATP)', pill: 'ok' },
+      'gpu-inference': { label: 'GPU 추론', pill: 'warn' },
+      'virtual-ai': { label: 'Virtual AI', pill: 'info' },
+    };
     const rows = [];
     for (const g of data.hybridGroups || []) {
+      const gm = groupMeta[g.id] || { label: g.name || g.id, pill: 'info' };
       for (const c of g.containers || []) {
-        rows.push({ group: g.id === 'gpu-inference' ? 'GPU 추론' : 'Virtual AI', ...c });
+        rows.push({ group: gm.label, groupPill: gm.pill, ...c });
       }
     }
     countEl.textContent = `호스트 Docker ${rows.length}개 컨테이너`;
     wrap.innerHTML = `
       <table class="noc-table">
         <thead>
-          <tr><th>구분</th><th>컨테이너명</th><th>역할</th><th>호스트 바인딩</th><th>상태</th></tr>
+          <tr><th>구분</th><th>컨테이너명</th><th>역할</th><th>연결 방식</th><th>상태</th></tr>
         </thead>
         <tbody>
           ${rows
             .map(
               (r) => `
             <tr>
-              <td><span class="pill ${r.group === 'GPU 추론' ? 'warn' : 'info'}">${esc(r.group)}</span></td>
+              <td><span class="pill ${esc(r.groupPill)}">${esc(r.group)}</span></td>
               <td class="mono"><strong>${esc(r.name)}</strong></td>
               <td>${esc(r.role)}</td>
-              <td class="mono">host.docker.internal:${esc(r.port)}</td>
+              <td class="mono">${esc(r.port || 'Host Bridge')}</td>
               <td><span class="pill ${r.running ? 'ok' : 'err'}">${esc(r.state || (r.running ? 'running' : 'stopped'))}</span></td>
             </tr>`,
             )
@@ -630,17 +656,23 @@ function renderSidebar(data) {
       .join('')}
   `;
 
+  const hybridSpecMap = {
+    'ai-trading': { pick: 'ai-trading', dot: 'A', bg: '#0284c7', label: 'AI Trading ATP (4)' },
+    'gpu-inference': { pick: 'sd-server', dot: 'G', bg: '#7c3aed', label: 'GPU sd-server' },
+    'virtual-ai': { pick: 'virtual-ai', dot: 'V', bg: '#7c3aed', label: 'Virtual AI (8)' },
+  };
   const hybridRows = [
-    ...hGroups.map(
-      (g) => `
-      <div class="inv-row clickable" data-pick="${g.id === 'gpu-inference' ? 'sd-server' : 'virtual-ai'}">
+    ...hGroups.map((g) => {
+      const hs = hybridSpecMap[g.id] || { pick: g.id, dot: 'D', bg: '#7c3aed', label: `${g.name} (${g.totalCount})` };
+      return `
+      <div class="inv-row clickable" data-pick="${esc(hs.pick)}">
         <div class="inv-left">
-          <span class="inv-dot" style="background:#7c3aed">${g.id === 'gpu-inference' ? 'G' : 'V'}</span>
-          <span class="inv-name">${g.id === 'gpu-inference' ? 'GPU sd-server' : 'Virtual AI (9)'}</span>
+          <span class="inv-dot" style="background:${hs.bg}">${esc(hs.dot)}</span>
+          <span class="inv-name">${esc(hs.label)}</span>
         </div>
         <span class="inv-stat ${g.allRunning ? 'on' : 'off'}">${g.runningCount}/${g.totalCount} Up</span>
-      </div>`,
-    ),
+      </div>`;
+    }),
     `<div class="inv-row clickable" data-pick="ollama">
       <div class="inv-left"><span class="inv-dot" style="background:#7c3aed">O</span><span class="inv-name">Host Ollama LLM</span></div>
       <span class="inv-stat ${c.ollamaOnline ? 'on' : 'off'}">${c.ollamaOnline ? `${c.ollamaModelsCount} Models` : 'OFF'}</span>
@@ -728,10 +760,28 @@ $$('.btab').forEach((btn) => {
     activeBottomTab = btn.dataset.btab;
     $$('.btab').forEach((b) => b.classList.toggle('active', b === btn));
     if (latestData) renderBottomTable(latestData);
+    trackK8sEvent('click', 'K8s 관제 탭 전환', btn.textContent.trim());
   });
 });
 
+function trackK8sEvent(category, action, detail = '') {
+  if (navigator.webdriver || (Array.isArray(navigator.languages) && navigator.languages.length === 0)) return;
+  fetch('/portal/api/visitors/event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category, action, path: '/k8s-monitor/', detail, wd: Boolean(navigator.webdriver) }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
 fetchStatus();
+if (!navigator.webdriver && !(Array.isArray(navigator.languages) && navigator.languages.length === 0)) {
+  fetch('/portal/api/visitors/ping', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: '/k8s-monitor/', heartbeat: false, wd: Boolean(navigator.webdriver) }),
+  }).catch(() => {});
+}
 setInterval(() => {
   if (!pollPaused) fetchStatus();
 }, 10000);

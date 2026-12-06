@@ -3,6 +3,8 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 
 let currentProfile = null;
 let pollTimer = null;
+let visitorActSessionFilter = 'all';
+let visitorActCatFilter = 'all';
 
 function esc(str = '') {
   return String(str)
@@ -48,9 +50,25 @@ function showLogin() {
   $('#login-screen').classList.remove('hidden');
 }
 
+async function syncCfAccessBadge() {
+  try {
+    const s = await fetch('/admin/api/session', { credentials: 'same-origin' }).then((r) => r.json());
+    const badge = $('#cf-access-badge');
+    if (!badge) return;
+    if (s.cfAccessActive) {
+      badge.className = 'dot-badge on';
+      badge.textContent = `✅ Zero Trust OTP 활성 (${s.cfAccessEmail || '인증됨'})`;
+    } else {
+      badge.className = 'dot-badge warn';
+      badge.textContent = '⚠️ Cloudflare Access 미설정 (아래 안내 참고)';
+    }
+  } catch {}
+}
+
 function showAdmin() {
   $('#login-screen').classList.add('hidden');
   $('#admin-shell').classList.remove('hidden');
+  syncCfAccessBadge();
   refreshOverview();
   if (!pollTimer) pollTimer = setInterval(refreshOverview, 10000);
 }
@@ -58,6 +76,313 @@ function showAdmin() {
 function switchTab(tab) {
   $$('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tab}`));
+  if (tab === 'visitors') {
+    refreshVisitors();
+  }
+  if (tab === 'atp-trading') {
+    const frame = $('#atp-admin-frame');
+    if (frame && !frame.getAttribute('src')) {
+      frame.setAttribute('src', frame.dataset.src || '/admin/atp/');
+    }
+  }
+}
+
+function renderRankedCard(title, subtitle, items = [], emptyText = '아직 집계된 데이터가 없습니다.') {
+  const body = items.length
+    ? `<div class="va-rank-list">
+        ${items
+          .map(
+            (it) => `
+          <div class="va-rank-row">
+            <div class="va-rank-top">
+              <span class="va-rank-label">${esc(it.label)}</span>
+              <span class="va-rank-num"><strong>${Number(it.count || 0).toLocaleString('ko-KR')}</strong> (${it.pct}%)</span>
+            </div>
+            <div class="va-rank-bar"><span style="width:${Math.max(3, Math.min(100, Number(it.pct || 0)))}%"></span></div>
+          </div>`,
+          )
+          .join('')}
+      </div>`
+    : `<div class="muted small">${esc(emptyText)}</div>`;
+
+  return `
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h3>${esc(title)}</h3>
+          ${subtitle ? `<div class="muted small">${esc(subtitle)}</div>` : ''}
+        </div>
+      </div>
+      ${body}
+    </div>`;
+}
+
+function formatDurationKo(sec = 0) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  if (s < 60) return `${s}초`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem ? `${m}분 ${rem}초` : `${m}분`;
+}
+
+function formatKstTime(iso) {
+  if (!iso) return '-';
+  try {
+    return new Date(iso).toLocaleString('ko-KR', {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function renderActivitySection(sessions = [], activities = []) {
+  const CAT_META = {
+    page: { label: '페이지 진입', cls: 'info' },
+    service: { label: '서비스 체험', cls: 'on' },
+    download: { label: '다운로드·PDF', cls: 'warn' },
+    click: { label: '클릭·조작', cls: 'off' },
+    section: { label: '섹션 열람', cls: 'off' },
+  };
+
+  if (visitorActSessionFilter !== 'all' && !sessions.some((s) => s.sessionTag === visitorActSessionFilter)) {
+    visitorActSessionFilter = 'all';
+  }
+
+  const sessCards = sessions.length
+    ? sessions
+        .map((s) => {
+          const active = visitorActSessionFilter === s.sessionTag;
+          const pathTrail = (s.paths || []).slice(0, 5).map((p) => `<code>${esc(p)}</code>`).join(' → ');
+          const hiText = (s.highlights || []).length ? s.highlights.map((h) => esc(h)).join(' · ') : '페이지 탐색';
+          return `
+            <button type="button" class="va-sess-card ${active ? 'active' : ''}" data-sess="${esc(s.sessionTag)}">
+              <div class="va-sess-top">
+                <strong class="mono">${esc(s.sessionTag)}</strong>
+                <span class="dot-badge ${s.verified ? 'on' : 'warn'}">${s.verified ? '실제 브라우저' : 'HTML만 조회'}</span>
+                <span class="muted small" style="margin-left:auto;">${esc(s.country)} · ${esc(s.device)} · ${esc(s.os)}/${esc(s.browser)}</span>
+              </div>
+              <div class="va-sess-mid">
+                <span>활동 <strong>${s.actionCount}건</strong> · 체류 <strong>${formatDurationKo(s.durationSec)}</strong> · 최근 ${formatKstTime(s.lastSeen)}</span>
+              </div>
+              <div class="va-sess-paths">${pathTrail || '<code>/</code>'}</div>
+              <div class="va-sess-hi muted small">${hiText}</div>
+            </button>`;
+        })
+        .join('')
+    : '<div class="muted small">아직 기록된 접속자 행동 세션이 없습니다.</div>';
+
+  const filtered = activities.filter((a) => {
+    if (visitorActSessionFilter !== 'all' && a.sessionTag !== visitorActSessionFilter) return false;
+    if (visitorActCatFilter === 'click' && a.category !== 'click' && a.category !== 'section') return false;
+    if (visitorActCatFilter !== 'all' && visitorActCatFilter !== 'click' && a.category !== visitorActCatFilter) return false;
+    return true;
+  });
+
+  const rowsHtml = filtered.length
+    ? filtered
+        .slice(0, 80)
+        .map((a) => {
+          const cm = CAT_META[a.category] || { label: a.category || '활동', cls: 'off' };
+          return `
+            <tr>
+              <td class="mono" style="white-space:nowrap;">${formatKstTime(a.ts)}</td>
+              <td>
+                <button type="button" class="va-sess-link mono" data-sess="${esc(a.sessionTag)}">${esc(a.sessionTag)}</button>
+                ${a.verified ? '' : '<span class="muted small" title="JS 미확인 단순 HTML 조회"> ⚠️</span>'}
+              </td>
+              <td class="small" style="white-space:nowrap;"><strong>${esc(a.country)}</strong> · ${esc(a.device)} · ${esc(a.browser)}</td>
+              <td><span class="dot-badge ${cm.cls}">${esc(cm.label)}</span></td>
+              <td>
+                <strong>${esc(a.action)}</strong>
+                <code style="margin-left:6px;">${esc(a.pagePath || '/')}</code>
+                ${a.detail ? `<span class="muted small" style="margin-left:6px;">— ${esc(a.detail)}</span>` : ''}
+              </td>
+            </tr>`;
+        })
+        .join('')
+    : '<tr><td colspan="5" class="muted small" style="text-align:center;padding:18px;">조건에 맞는 행동 이력이 없습니다.</td></tr>';
+
+  return `
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h3>🕵️ 접속자 세션별 활동 요약 <span class="dot-badge on">🔒 익명 세션 · IP 미저장</span></h3>
+          <div class="muted small">세션 카드를 클릭하면 해당 접속자가 시간순으로 어떤 페이지를 보고 무엇을 클릭·다운로드했는지 필터링됩니다. (임시 익명 코드로 자정/재시작 시 재생성)</div>
+        </div>
+        ${visitorActSessionFilter !== 'all' ? '<button type="button" class="btn btn-xs btn-secondary" id="btn-clear-sess-filter">전체 세션 보기 ✕</button>' : ''}
+      </div>
+      <div class="va-sess-grid">${sessCards}</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h3>📋 실시간 접속자 행동 타임라인 ${visitorActSessionFilter !== 'all' ? `<span class="dot-badge on">세션 ${esc(visitorActSessionFilter)}</span>` : ''}</h3>
+          <div class="muted small">최근 ${filtered.length}건 표시 (최대 200건 보관 · IP 주소 미저장)</div>
+        </div>
+        <div class="va-filter-pills" id="va-cat-filters">
+          <button type="button" class="btn btn-xs ${visitorActCatFilter === 'all' ? 'btn-primary' : 'btn-secondary'}" data-vcat="all">전체</button>
+          <button type="button" class="btn btn-xs ${visitorActCatFilter === 'page' ? 'btn-primary' : 'btn-secondary'}" data-vcat="page">페이지 진입</button>
+          <button type="button" class="btn btn-xs ${visitorActCatFilter === 'service' ? 'btn-primary' : 'btn-secondary'}" data-vcat="service">서비스 체험</button>
+          <button type="button" class="btn btn-xs ${visitorActCatFilter === 'download' ? 'btn-primary' : 'btn-secondary'}" data-vcat="download">다운로드·PDF</button>
+          <button type="button" class="btn btn-xs ${visitorActCatFilter === 'click' ? 'btn-primary' : 'btn-secondary'}" data-vcat="click">클릭·섹션</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="ctr-table">
+          <thead>
+            <tr><th>시각 (KST)</th><th>익명 세션</th><th>국가 · 환경</th><th>유형</th><th>행동 · 경로 · 상세</th></tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+async function refreshVisitors() {
+  const root = $('#visitors-root');
+  if (!root) return;
+  try {
+    const data = await api('/admin/api/visitors');
+    const s = data.summary || {};
+    const fmt = (n) => Number(n || 0).toLocaleString('ko-KR');
+    const series = Array.isArray(data.dailySeries) ? data.dailySeries : [];
+    const maxV = Math.max(1, ...series.map((d) => Number(d.visitors || 0)));
+
+    const barsHtml = series
+      .map((d) => {
+        const isToday = d.date === s.todayKey;
+        const pct = Math.round((Number(d.visitors || 0) / maxV) * 100);
+        return `
+          <div class="va-col ${isToday ? 'today' : ''}" title="${esc(d.date)} (KST) · 방문자 ${fmt(d.visitors)}명 · 페이지뷰 ${fmt(d.pageviews)}회">
+            <span class="va-col-cnt">${fmt(d.visitors)}</span>
+            <div class="va-bar-track">
+              <div class="va-bar-fill" style="height:${d.visitors > 0 ? Math.max(8, pct) : 2}%"></div>
+            </div>
+            <span class="va-col-date">${esc(d.label)}</span>
+          </div>`;
+      })
+      .join('');
+
+    const bb = data.botBlocks || { totalBlocked: 0, todayBlocked: 0, byReason: {} };
+    const br = bb.byReason || {};
+    const botItems = [
+      { label: '알려진 봇 · 크롤러 · 스캐너 (UA)', count: br['known-bot'] || 0 },
+      { label: '브라우저 위장 헤드리스 봇', count: br['spoofed-bot'] || 0 },
+      { label: '취약점 경로 스캔 (/.env, /wp-admin 등)', count: br['scanner-path'] || 0 },
+      { label: 'Accept-Language 누락 자동화 요청', count: br['missing-lang'] || 0 },
+      { label: '빈 / 비정상 User-Agent', count: br['empty-ua'] || 0 },
+      { label: 'GPU/LLM API 과다 요청 제한 (429)', count: br['rate-limit'] || 0 },
+      { label: '관리자 로그인 브루트포스 잠금 (429)', count: br['login-lockout'] || 0 },
+    ];
+    const botTotal = Math.max(1, bb.totalBlocked || 0);
+    const botRanked = botItems
+      .filter((x) => x.count > 0)
+      .sort((a, b) => b.count - a.count)
+      .map((x) => ({ ...x, pct: Math.round((x.count / botTotal) * 1000) / 10 }));
+
+    root.innerHTML = `
+      <div class="panel master-bar">
+        <div class="master-left">
+          <h2>📊 접속자 익명 통계 <span class="dot-badge on">🔒 IP 미저장 · 봇 차단 활성</span></h2>
+          <span class="muted small">기준 시간대: 한국 표준시(KST) · 주간 집계: ${esc(s.weekRangeKst || '월~일 00:00 기준')} · 마지막 저장: ${data.updatedAt ? new Date(data.updatedAt).toLocaleString('ko-KR') : '-'}</span>
+        </div>
+        <div class="master-actions">
+          <button type="button" class="btn btn-secondary" id="btn-visitors-refresh">🔄 통계 새로고침</button>
+          <button type="button" class="btn btn-danger" id="btn-visitors-reset">🗑 통계 초기화</button>
+        </div>
+      </div>
+
+      <div class="va-privacy-banner">
+        <strong>개인정보보호법 준수 &amp; 봇 차단:</strong> ${esc(data.privacyPolicy || '접속자 IP 및 개인 식별 정보는 저장하지 않으며, 순수 익명 집계 통계만 보관합니다.')}
+        · <strong>오늘 차단된 봇/스캐너: ${fmt(bb.todayBlocked)}건</strong> (기동 후 누적 ${fmt(bb.totalBlocked)}건 · <code>/robots.txt Disallow: /</code> + 서버 403 차단 활성)
+      </div>
+
+      <div class="va-kpi-grid">
+        <div class="va-kpi online">
+          <span class="va-kpi-label">현재 접속자 (최근 5분)</span>
+          <strong class="va-kpi-val">${fmt(s.onlineNow)}명</strong>
+          <span class="va-kpi-sub">실시간 활성 세션</span>
+        </div>
+        <div class="va-kpi">
+          <span class="va-kpi-label">오늘 방문자 (${esc(s.todayKey || 'KST')})</span>
+          <strong class="va-kpi-val">${fmt(s.todayVisitors)}명</strong>
+          <span class="va-kpi-sub">오늘 페이지뷰 ${fmt(s.todayPageviews)}회</span>
+        </div>
+        <div class="va-kpi">
+          <span class="va-kpi-label">이번 주 방문자 (월~일)</span>
+          <strong class="va-kpi-val">${fmt(s.weekVisitors)}명</strong>
+          <span class="va-kpi-sub">${esc(s.weekRangeKst || '')} · PV ${fmt(s.weekPageviews)}회</span>
+        </div>
+        <div class="va-kpi">
+          <span class="va-kpi-label">전체 누적 방문자</span>
+          <strong class="va-kpi-val">${fmt(s.totalVisitors)}명</strong>
+          <span class="va-kpi-sub">서비스 오픈 이후 누적</span>
+        </div>
+        <div class="va-kpi">
+          <span class="va-kpi-label">봇 · 크롤러 차단 (오늘)</span>
+          <strong class="va-kpi-val">${fmt(bb.todayBlocked)}건</strong>
+          <span class="va-kpi-sub">누적 차단 ${fmt(bb.totalBlocked)}건 · PV ${fmt(s.totalPageviews)}회</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3>최근 14일 일별 방문자 추이 (KST)</h3>
+            <div class="muted small">막대에 마우스를 올리면 해당 날짜의 방문자 수와 페이지뷰를 확인할 수 있습니다. (초록색 = 오늘)</div>
+          </div>
+        </div>
+        <div class="va-chart">${barsHtml}</div>
+      </div>
+
+      <div class="summary-grid">
+        ${renderRankedCard('🛡️ 봇 · 크롤러 차단 유형 (403 차단)', 'robots.txt + 서버 BotGuard 실시간 차단 집계 (IP 미저장)', botRanked, '서버 기동 이후 차단된 봇 요청이 아직 없습니다.')}
+        ${renderRankedCard('인기 방문 경로 (최근 30일 PV)', '메인 페이지 및 서브 프로젝트 진입 비율', data.topPaths)}
+        ${renderRankedCard('접속 기기 · OS · 브라우저 (최근 30일)', 'User-Agent 기반 익명 통계', [...(data.devices || []).map((x) => ({ ...x, label: `기기 · ${x.label}` })), ...(data.os || []).slice(0, 4).map((x) => ({ ...x, label: `OS · ${x.label}` })), ...(data.browsers || []).slice(0, 4).map((x) => ({ ...x, label: `브라우저 · ${x.label}` }))])}
+        ${renderRankedCard('접속 국가 비율 (최근 30일)', 'Cloudflare CF-IPCountry 헤더 기반 (IP 미저장)', data.countries)}
+      </div>
+
+      ${renderActivitySection(data.sessionSummaries || [], data.recentActivities || [])}
+    `;
+
+    $('#btn-visitors-refresh')?.addEventListener('click', () => refreshVisitors());
+    $('#btn-clear-sess-filter')?.addEventListener('click', () => {
+      visitorActSessionFilter = 'all';
+      refreshVisitors();
+    });
+    root.querySelectorAll('[data-sess]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const tag = el.dataset.sess;
+        visitorActSessionFilter = visitorActSessionFilter === tag ? 'all' : tag;
+        refreshVisitors();
+      });
+    });
+    root.querySelectorAll('[data-vcat]').forEach((el) => {
+      el.addEventListener('click', () => {
+        visitorActCatFilter = el.dataset.vcat;
+        refreshVisitors();
+      });
+    });
+    $('#btn-visitors-reset')?.addEventListener('click', async () => {
+      if (!confirm('방문자 통계(오늘·이번 주·누적)를 0으로 초기화하시겠습니까?')) return;
+      try {
+        await api('/admin/api/visitors/reset', { method: 'POST' });
+        toast('방문자 통계가 초기화되었습니다.', 'ok');
+        refreshVisitors();
+      } catch (err) {
+        toast(`초기화 실패: ${err.message}`, 'err');
+      }
+    });
+  } catch (err) {
+    root.innerHTML = `<div class="panel"><div class="error-msg">방문자 통계 조회 오류: ${esc(err.message)}</div></div>`;
+  }
 }
 
 async function refreshOverview() {
@@ -92,6 +417,10 @@ async function refreshOverview() {
     const readyK8s = data.k8s?.readyWorkloads || 0;
     const totalDocker = (data.docker?.groups || []).reduce((a, g) => a + (g.totalCount || 0), 0);
     const runDocker = (data.docker?.groups || []).reduce((a, g) => a + (g.runningCount || 0), 0);
+    const totalTitle = $('#total-svc-title');
+    if (totalTitle) {
+      totalTitle.textContent = `전체 ${totalK8s + totalDocker}개 서비스 통합 제어`;
+    }
     const totalBadge = $('#total-svc-badge');
     if (totalBadge) {
       totalBadge.textContent = `K8s ${readyK8s}/${totalK8s} + Docker ${runDocker}/${totalDocker} (전체 ${totalK8s + totalDocker}개)`;
@@ -137,7 +466,12 @@ async function refreshOverview() {
                 <div class="muted small">${esc(g.description)}</div>
               </div>
               <div class="group-actions">
-                <a href="${esc(g.url)}" target="_blank" class="btn btn-xs btn-secondary">열기 ↗</a>
+                ${
+                  g.id === 'ai-trading'
+                    ? `<a href="/admin/atp/" target="_blank" class="btn btn-xs btn-primary">관리자 제어 ↗</a>
+                       <a href="${esc(g.url)}" target="_blank" class="btn btn-xs btn-secondary">공개 조회 ↗</a>`
+                    : `<a href="${esc(g.url)}" target="_blank" class="btn btn-xs btn-secondary">열기 ↗</a>`
+                }
                 ${
                   g.readOnly
                     ? ''
@@ -171,6 +505,9 @@ async function refreshOverview() {
 
     if (data.profile && !currentProfile) {
       populateProfileForm(data.profile);
+    }
+    if ($('#tab-visitors')?.classList.contains('active')) {
+      refreshVisitors();
     }
   } catch (err) {
     console.error(err);
@@ -1070,7 +1407,7 @@ function bindEvents() {
 
   $('#btn-change-pw').addEventListener('click', async () => {
     try {
-      await api('/admin/api/password', {
+      const res = await api('/admin/api/password', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1080,11 +1417,31 @@ function bindEvents() {
       });
       $('#sec-cur').value = '';
       $('#sec-new').value = '';
-      toast('관리자 비밀번호가 변경되었습니다.', 'ok');
+      toast('관리자 비밀번호가 안전하게(scrypt) 변경되었습니다. 새 비밀번호로 다시 로그인해 주세요.', 'ok');
+      if (res.reloginRequired) showLogin();
     } catch (err) {
       toast(err.message, 'err');
     }
   });
+
+  $('#btn-revoke-sessions')?.addEventListener('click', async () => {
+    if (!confirm('모든 기기의 관리자 세션을 즉시 만료하고 로그아웃하시겠습니까?')) return;
+    try {
+      await api('/admin/api/sessions/revoke', { method: 'POST' });
+      toast('모든 관리자 세션이 무효화되었습니다.', 'ok');
+      showLogin();
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  $('#btn-atp-reload')?.addEventListener('click', () => {
+    const frame = $('#atp-admin-frame');
+    if (frame) {
+      frame.setAttribute('src', `${frame.dataset.src || '/admin/atp/'}?t=${Date.now()}`);
+    }
+  });
+  $('#btn-goto-atp')?.addEventListener('click', () => switchTab('atp-trading'));
 
   $('#log-modal-close').addEventListener('click', () => $('#log-modal').classList.add('hidden'));
   $('#log-modal').addEventListener('click', (e) => {
